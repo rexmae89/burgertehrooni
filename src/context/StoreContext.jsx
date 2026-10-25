@@ -25,9 +25,9 @@ export function StoreProvider({ children }) {
   /* ---------------- Theme ---------------- */
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem("bg-theme") || "pop";
+      return localStorage.getItem("bg-theme") || "matrix";
     } catch {
-      return "pop";
+      return "matrix";
     }
   });
 
