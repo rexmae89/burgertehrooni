@@ -2,14 +2,10 @@ import { ArrowDown, Flame } from "lucide-react";
 import { useStore } from "../context/StoreContext.jsx";
 
 const STICKERS = [
-  { emoji: "🍔", top: "12%", left: "6%", size: 52, r: "-8deg", d: 0 },
-  { emoji: "🍟", top: "64%", left: "3%", size: 46, r: "10deg", d: 1.2 },
-  { emoji: "🥓", top: "22%", left: "88%", size: 44, r: "6deg", d: 0.6 },
-  { emoji: "🧀", top: "70%", left: "90%", size: 40, r: "-12deg", d: 1.8 },
-  { emoji: "🥤", top: "8%", left: "72%", size: 42, r: "4deg", d: 2.4 },
-  { emoji: "🌶️", top: "78%", left: "50%", size: 38, r: "-6deg", d: 0.9 },
-  { emoji: "⭐", top: "6%", left: "38%", size: 34, r: "8deg", d: 3 },
-  { emoji: "🍅", top: "86%", left: "18%", size: 36, r: "-4deg", d: 2.1 },
+  { emoji: "🍔", top: "18%", left: "6%", size: 34, r: "-8deg", d: 0 },
+  { emoji: "🍟", top: "72%", left: "8%", size: 28, r: "10deg", d: 1.2 },
+  { emoji: "🥓", top: "20%", left: "90%", size: 28, r: "6deg", d: 0.6 },
+  { emoji: "🧀", top: "74%", left: "88%", size: 26, r: "-10deg", d: 1.8 },
 ];
 
 export default function Hero() {
@@ -17,99 +13,117 @@ export default function Hero() {
   const matrix = theme === "matrix";
 
   return (
-    <section id="top" className="relative overflow-hidden bg-dots pt-[76px] pb-6 sm:pt-[90px] sm:pb-10">
+    <section id="top" className="relative overflow-hidden bg-dots pt-[72px] pb-4 sm:pt-[82px] sm:pb-8">
       {STICKERS.map((s, i) => (
         <span
           key={i}
-          className={`hero-sticker floaty absolute select-none pointer-events-none ${matrix ? "opacity-40" : "opacity-90"}`}
+          className={`hero-sticker floaty absolute select-none pointer-events-none hidden sm:block ${
+            matrix ? "opacity-25" : "opacity-60"
+          }`}
           style={{
             top: s.top,
             left: s.left,
-            fontSize: s.size,
+            fontSize: `${s.size}px`,
             "--r": s.r,
             animationDelay: `${s.d}s`,
           }}
-          aria-hidden
+          aria-hidden="true"
         >
           {s.emoji}
         </span>
       ))}
 
       <div className="max-w-6xl mx-auto px-4 relative">
-        <div className="hero-grid">
-          <div className="hero-burger-wrap">
-            <span className="hero-burger-glow" aria-hidden="true" />
-            <img
-              src="/hero-burger.webp"
-              alt="برگر امضادار برگر گایز"
-              className="hero-burger-image"
-              width="1084"
-              height="1451"
-              draggable={false}
-            />
-            <span className="hero-burger-shine" />
-          </div>
-
-          <div className="text-center">
-            <span
-              className="hero-matrix-badge inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-black mb-3 sm:mb-4 pointer-events-none whitespace-nowrap border border-red-500/40 select-none"
-              style={{
-                backgroundColor: matrix ? "#0d0e12" : "#1a1d24",
-                color: "#f2f3f5",
-                boxShadow: matrix
-                  ? "2px 3px 0 rgba(0, 0, 0, 0.95), 0 0 18px rgba(255, 42, 59, 0.4)"
-                  : "2px 3px 0 rgba(20, 40, 80, 0.85)",
-              }}
-            >
-              🔥 طعمی فراتر از{" "}
-              <span className="t-red text-glow">ماتریکس</span>
-            </span>
+        <div className="hero-grid items-center">
+          {/* Text content (starts on the right in RTL) */}
+          <div className="hero-text-col text-center md:text-right order-2 md:order-1">
+            {/* Small status badge */}
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-black mb-2.5 sm:mb-3 border border-[var(--red)]/40 bg-[var(--red)]/12 text-[var(--red)] select-none backdrop-blur-sm shadow-[0_0_14px_rgba(255,42,59,0.2)]">
+              <span className="w-2 h-2 rounded-full bg-[var(--red)] animate-pulse shadow-[0_0_10px_var(--red)]" />
+              <span className="drop-shadow-[0_0_8px_rgba(255,42,59,0.65)]">
+                طعمی فراتر از{" "}
+                <strong className={matrix ? "text-white text-glow" : "text-[#142850]"}>
+                  ماتریکس
+                </strong>
+              </span>
+            </div>
 
             <h1
-              className={`font-black leading-[1.15] text-3xl sm:text-5xl lg:text-6xl t-ink max-w-3xl mx-auto ${matrix ? "text-glow" : ""}`}
+              className={`font-black leading-[1.2] text-2xl sm:text-4xl lg:text-[2.75rem] t-ink max-w-xl mx-auto md:mx-0 ${
+                matrix ? "text-glow" : ""
+              }`}
             >
-              اگه روبراه نیستی
+              اگه روبراه نیستی،
               <br />
               شاید <span className="t-red">برگر خونت</span> پایینه
               <span className="t-red"> 🩸</span>
             </h1>
 
-            <p className="mt-2.5 sm:mt-3 t-soft text-sm sm:text-lg max-w-md mx-auto leading-relaxed sm:leading-8">
-              برگر گایز اردبیل — حال‌وهوایی که از ماتریکس زده بیرون. از ساعت ۱۲ تا ۲۴ منتظرتونیم!
+            <p className="mt-2.5 t-soft text-xs sm:text-sm sm:leading-7 max-w-md mx-auto md:mx-0">
+              برگر گایز اردبیل — بیف ۱۵۰ گرمی دست‌ساز روی آتش، نان بریوش تازه و سس مخصوص. هر روز ۱۲ تا ۲۴ منتظرتونیم!
             </p>
 
-            <div className="mt-4 sm:mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-              <a href="#menu" className="btn-primary rounded-xl sm:rounded-2xl px-5 py-2.5 sm:px-6 sm:py-3.5 font-extrabold flex items-center gap-2 text-sm sm:text-base">
-                <Flame size={18} />
-                سفارش بده!
+            <div className="mt-4 flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+              <a
+                href="#menu"
+                className="btn-primary rounded-xl px-5 py-2.5 sm:px-6 sm:py-3 font-extrabold flex items-center gap-2 text-xs sm:text-sm shadow-lg shadow-red-500/20"
+              >
+                <Flame size={17} />
+                سفارش آنلاین
               </a>
-              <a href="#blood" className="btn-ghost rounded-xl sm:rounded-2xl px-5 py-2.5 sm:px-6 sm:py-3.5 font-extrabold text-sm sm:text-base">
-                برگر خونم چقدره؟ 🩸
+              <a
+                href="#blood"
+                className="btn-ghost rounded-xl px-4 py-2.5 sm:px-5 sm:py-3 font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
+              >
+                <span>برگرسنج گرسنگی</span>
+                <span>🩸</span>
               </a>
             </div>
 
-            <div className="mt-4 sm:mt-7 flex items-center justify-center gap-4 sm:gap-6 text-xs sm:text-sm font-bold t-soft">
-              <span className="flex flex-col items-center">
-                <span className="text-lg sm:text-xl t-ink font-black">۱۰+</span>
+            {/* Quick stats */}
+            <div className="mt-5 inline-flex items-center justify-center md:justify-start gap-4 sm:gap-6 py-2 px-3.5 rounded-xl border border-[var(--line)] bg-[var(--card)]/60 text-[11px] sm:text-xs font-bold t-soft">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm sm:text-base t-ink font-black">۱۰+</span>
                 <span>برگر امضادار</span>
-              </span>
-              <span className="w-px h-6 sm:h-8 bg-[var(--line)]" />
-              <span className="flex flex-col items-center">
-                <span className="text-lg sm:text-xl t-ink font-black">۱۲ تا ۲۴</span>
-                <span>هر روز باز</span>
-              </span>
-              <span className="w-px h-6 sm:h-8 bg-[var(--line)]" />
-              <span className="flex flex-col items-center">
-                <span className="text-lg sm:text-xl t-ink font-black">۱۵۰ گرم</span>
+              </div>
+              <span className="w-px h-3.5 bg-[var(--line)]" />
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm sm:text-base t-ink font-black">۱۵۰ گرم</span>
                 <span>بیف دست‌ساز</span>
-              </span>
+              </div>
+              <span className="w-px h-3.5 bg-[var(--line)]" />
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm sm:text-base t-ink font-black">۱۲–۲۴</span>
+                <span>ساعت کاری</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Burger visual column */}
+          <div className="hero-burger-col order-1 md:order-2 flex justify-center">
+            <div className="hero-burger-wrap">
+              <span className="hero-burger-glow" aria-hidden="true" />
+              <img
+                src="/hero-burger.webp"
+                alt="برگر امضادار برگر گایز"
+                className="hero-burger-image"
+                width="1084"
+                height="1451"
+                draggable={false}
+              />
+              <span className="hero-burger-shine" />
             </div>
           </div>
         </div>
 
-        <div className="flex justify-center mt-3 sm:mt-6">
-          <a href="#blood" className="hero-scroll-cue floaty t-red" aria-label="برو پایین">
-            <ArrowDown size={24} />
+        {/* Scroll cue */}
+        <div className="flex justify-center mt-3 sm:mt-5">
+          <a
+            href="#blood"
+            className="hero-scroll-cue floaty t-red p-1"
+            aria-label="برو به بخش برگرسنج"
+          >
+            <ArrowDown size={20} />
           </a>
         </div>
       </div>

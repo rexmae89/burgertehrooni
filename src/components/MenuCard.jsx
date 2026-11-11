@@ -23,8 +23,11 @@ export default function MenuCard({ item, onOpen }) {
     setTilt({ x: -py * 10, y: px * 10 });
   };
 
+  const unavailable = item.available === false;
+
   const quickAdd = (e) => {
     e.stopPropagation();
+    if (unavailable) return;
     addToTray(item.id);
     playSound("pop");
     setFlying(true);
@@ -37,21 +40,27 @@ export default function MenuCard({ item, onOpen }) {
       onMouseMove={onMove}
       onMouseLeave={() => setTilt({ x: 0, y: 0 })}
       onClick={onOpen}
-      className="pop-card p-4 sm:p-5 cursor-pointer relative select-none"
+      className={`pop-card p-4 sm:p-5 cursor-pointer relative select-none ${unavailable ? "opacity-65" : ""}`}
       style={{
         transform: `perspective(700px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
         transition: tilt.x === 0 && tilt.y === 0 ? "transform 0.35s ease" : "none",
       }}
     >
       {/* badge */}
-      {item.badge && (
-        <span
-          className={`absolute -top-2.5 right-3 px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black z-10 ${
-            BADGE_STYLE[item.badge.type] || "sticker"
-          }`}
-        >
-          {item.badge.label}
+      {unavailable ? (
+        <span className="absolute -top-2.5 right-3 px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black z-10 bg-zinc-800 text-zinc-200 border border-zinc-600">
+          فعلاً ناموجود
         </span>
+      ) : (
+        item.badge && (
+          <span
+            className={`absolute -top-2.5 right-3 px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black z-10 ${
+              BADGE_STYLE[item.badge.type] || "sticker"
+            }`}
+          >
+            {item.badge.label}
+          </span>
+        )
       )}
 
       {/* art */}
@@ -67,7 +76,7 @@ export default function MenuCard({ item, onOpen }) {
 
       {/* ingredient chips */}
       <div className="flex flex-wrap justify-center gap-1 mt-2.5 min-h-[22px]">
-        {item.ingredients.slice(0, 3).map((ing, i) => (
+        {(item.ingredients || []).slice(0, 3).map((ing, i) => (
           <span key={i} className="text-[10px] sm:text-[11px] t-soft chip rounded-full px-2 py-0.5 font-bold">
             {ing}
           </span>
@@ -102,7 +111,10 @@ export default function MenuCard({ item, onOpen }) {
         </button>
         <button
           onClick={quickAdd}
-          className="btn-primary rounded-xl w-9 h-9 flex items-center justify-center shrink-0"
+          disabled={unavailable}
+          className={`btn-primary rounded-xl w-9 h-9 flex items-center justify-center shrink-0 ${
+            unavailable ? "opacity-40 cursor-not-allowed grayscale" : ""
+          }`}
           aria-label={`افزودن ${item.name} به سینی`}
         >
           <Plus size={18} />

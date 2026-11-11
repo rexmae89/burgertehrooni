@@ -244,8 +244,41 @@ export const SIGNATURE_LAYERS = [
   { name: "نان بریوش پایین", cls: "l-bun-bottom" },
 ];
 
+export const FOOD_ICON_EMOJIS = [
+  "🍔", "🍟", "🥤", "🌭", "🍗", "🥪", "🌮", "🍕", "🥗",
+  "🥩", "🧀", "🥓", "🌶️", "🍄", "🍦", "🍰", "☕", "🧃",
+];
+
+export const GALLERY_IMAGES = [
+  { url: "/items/burger-classic.png", label: "برگر کلاسیک" },
+  { url: "/items/burger-double-cheese.png", label: "چیز / دبل / گایز" },
+  { url: "/items/burger-bacon-mushroom.png", label: "بیکن / ماشروم" },
+  { url: "/items/burger-spicy-chili.png", label: "اسپایسی / چیکن" },
+];
+
+export const FOOD_ART_PRESETS = [
+  { id: "burger-classic", label: "برگر کلاسیک", art: { kind: "burger", extra: null, sauce: "#E5192D" } },
+  { id: "burger-cheese", label: "چیز برگر", art: { kind: "burger", extra: "cheese", sauce: "#E5192D" } },
+  { id: "burger-bacon", label: "بیکن برگر", art: { kind: "burger", extra: "bacon", sauce: "#B4551F" } },
+  { id: "burger-mushroom", label: "ماشروم برگر", art: { kind: "burger", extra: "mushroom", sauce: "#E9DCC3" } },
+  { id: "burger-chili", label: "برگر تند", art: { kind: "burger", extra: "chili", sauce: "#FF7A3C" } },
+  { id: "burger-chicken", label: "چیکن برگر", art: { kind: "burger", extra: "chili", sauce: "#FFC53D", patty: "chicken" } },
+  { id: "fries-plain", label: "فرایز ساده", art: { kind: "fries", extra: null } },
+  { id: "fries-cheese", label: "چیز فرایز", art: { kind: "fries", extra: "cheese" } },
+  { id: "fries-bacon", label: "بیکن فرایز", art: { kind: "fries", extra: "bacon" } },
+  { id: "fries-chicken", label: "چیکن فرایز", art: { kind: "fries", extra: "chicken" } },
+  { id: "shake-vanilla", label: "شیک وانیل", art: { kind: "shake", flavor: "vanilla" } },
+  { id: "shake-choco", label: "شیک شکلات", art: { kind: "shake", flavor: "choco" } },
+  { id: "shake-strawberry", label: "شیک توت‌فرنگی", art: { kind: "shake", flavor: "strawberry" } },
+  { id: "drink-soda", label: "نوشابه / موهیتو", art: { kind: "drink" } },
+  { id: "chicken-crispy", label: "سوخاری / استریپس", art: { kind: "chicken" } },
+  { id: "sandwich-wrap", label: "هات‌داگ / ساندویچ", art: { kind: "sandwich" } },
+  { id: "sauce-dip", label: "سس دیپ", art: { kind: "sauce" } },
+];
+
 export const BRAND = {
   phone: "09145953221",
+  phoneDisplay: "۰۹۱۴-۵۹۵-۳۲۲۱",
   phoneIntl: "989145953221",
   instagram: "burgerguys.ir",
   address: "اردبیل، خیابان شهید سید فاطمی، ۱۰۰ متر بالاتر از شوراسنتر، برگر گایز",

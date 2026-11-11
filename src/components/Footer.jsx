@@ -1,7 +1,7 @@
-import { Instagram, Phone, MapPin } from "lucide-react";
+import { Instagram, Phone, MapPin, ShieldCheck } from "lucide-react";
 import { BRAND, faNum } from "../data/menuData.js";
 
-export default function Footer() {
+export default function Footer({ onOpenAdmin }) {
   return (
     <footer className="pt-10 pb-24 sm:pb-10 px-4 border-t-[1.5px] border-[var(--line)]">
       <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
@@ -19,7 +19,7 @@ export default function Footer() {
         </div>
 
         {/* links */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <a
             href={`tel:${BRAND.phone}`}
             className="chip rounded-full w-11 h-11 flex items-center justify-center"
@@ -45,6 +45,17 @@ export default function Footer() {
           >
             <MapPin size={19} />
           </a>
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="chip rounded-full px-3.5 h-11 flex items-center gap-1.5 text-xs font-extrabold t-soft hover:t-ink"
+              title="پنل مدیریت رستوران"
+            >
+              <ShieldCheck size={16} />
+              <span>پنل مدیریت</span>
+            </button>
+          )}
         </div>
       </div>
 

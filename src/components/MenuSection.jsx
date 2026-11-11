@@ -1,11 +1,11 @@
 import { AlertTriangle, Search, X } from "lucide-react";
-import { MENU, MOODS, MOOD_EMOJI, faNum } from "../data/menuData.js";
+import { MOODS, MOOD_EMOJI, faNum } from "../data/menuData.js";
 import { useStore } from "../context/StoreContext.jsx";
 import MenuCard from "./MenuCard.jsx";
 import SectionTitle from "./SectionTitle.jsx";
 
 export default function MenuSection({ onOpenItem }) {
-  const { category, setCategory, mood, setMood, query, setQuery, filteredItems } = useStore();
+  const { category, setCategory, mood, setMood, query, setQuery, filteredItems, liveMenu } = useStore();
 
   return (
     <section id="menu" className="py-14 px-4 bg-dots">
@@ -41,7 +41,7 @@ export default function MenuSection({ onOpenItem }) {
 
         {/* category tabs */}
         <div className="flex justify-center gap-2.5 mb-5 flex-wrap">
-          {Object.values(MENU).map((c) => (
+          {Object.values(liveMenu).map((c) => (
             <button
               key={c.id}
               onClick={() => setCategory(c.id)}

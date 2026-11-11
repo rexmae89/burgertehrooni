@@ -24,6 +24,9 @@ Thumbs.db
 # Claude config
 .claude/
 
+# Runtime orders database & uploaded receipts
+data/
+
 # Logs
 *.log
 npm-debug.log*

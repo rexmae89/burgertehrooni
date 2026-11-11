@@ -2,12 +2,12 @@ import { useMemo, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import confetti from "canvas-confetti";
 import { BLOOD_LEVELS, faNum, priceLabel } from "../data/menuData.js";
-import { useStore, findItem } from "../context/StoreContext.jsx";
+import { useStore } from "../context/StoreContext.jsx";
 import ItemArt from "./ItemArt.jsx";
 import SectionTitle from "./SectionTitle.jsx";
 
 export default function BloodMeter() {
-  const { playSound } = useStore();
+  const { playSound, findLiveItem } = useStore();
   const [level, setLevel] = useState(50);
   const [pumped, setPumped] = useState(false);
 
@@ -15,7 +15,7 @@ export default function BloodMeter() {
     () => BLOOD_LEVELS.find((t) => level <= t.max) || BLOOD_LEVELS[BLOOD_LEVELS.length - 1],
     [level]
   );
-  const rec = findItem(tier.rec);
+  const rec = findLiveItem(tier.rec);
 
   const pulse = () => {
     setPumped(true);

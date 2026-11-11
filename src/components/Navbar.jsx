@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Moon, Sun, ShoppingBag, Phone, Volume2, VolumeX, Clock } from "lucide-react";
+import { Moon, Sun, ShoppingBag, Phone, Volume2, VolumeX, Clock, ClipboardList } from "lucide-react";
 import { useStore } from "../context/StoreContext.jsx";
 import { BRAND, faNum } from "../data/menuData.js";
 
@@ -25,7 +25,7 @@ function OpenStatus() {
 }
 
 export default function Navbar({ onOpenTray }) {
-  const { theme, toggleTheme, trayCount, soundOn, toggleSound } = useStore();
+  const { theme, toggleTheme, trayCount, activeOrderCount, soundOn, toggleSound } = useStore();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -45,52 +45,69 @@ export default function Navbar({ onOpenTray }) {
         borderBottom: scrolled ? "1.5px solid var(--line)" : "1.5px solid transparent",
       }}
     >
-      <div className="max-w-6xl mx-auto px-4 h-[68px] flex items-center justify-between gap-3">
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 h-[68px] flex items-center justify-between gap-2 sm:gap-3">
         {/* logo */}
-        <a href="#top" className="flex items-center gap-2.5 shrink-0">
-          <span className="w-11 h-11 rounded-full overflow-hidden sticker-shadow shrink-0">
+        <a href="#top" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden sticker-shadow shrink-0">
             <img src="/logo.png" alt="برگر گایز" className="w-full h-full object-cover" />
           </span>
-          <span className="font-black text-lg t-ink leading-none">
+          <span className="font-black text-base sm:text-lg t-ink leading-none">
             برگر <span className="t-red">گایز</span>
-            <span className="block text-[10px] font-medium t-soft tracking-wide">A TASTE OUT OF MATRIX</span>
+            <span className="block text-[9px] sm:text-[10px] font-medium t-soft tracking-wide">
+              A TASTE OUT OF MATRIX
+            </span>
           </span>
         </a>
 
         <OpenStatus />
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            onClick={() => onOpenTray("track")}
+            className="relative chip rounded-full w-9 h-9 sm:w-auto sm:px-3 sm:h-10 flex items-center justify-center gap-1.5 text-xs font-extrabold"
+            aria-label="پیگیری سفارش"
+            title="پیگیری وضعیت سفارش"
+          >
+            <ClipboardList size={17} />
+            <span className="hidden lg:inline">پیگیری سفارش</span>
+            {activeOrderCount > 0 && (
+              <span className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-emerald-500 text-white text-[10px] font-black flex items-center justify-center border-2 border-[var(--bg)] animate-pulse">
+                {faNum(activeOrderCount)}
+              </span>
+            )}
+          </button>
+
           <a
             href={`tel:${BRAND.phone}`}
-            className="chip rounded-full w-10 h-10 flex items-center justify-center"
+            className="chip rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden sm:flex items-center justify-center"
             aria-label="تماس تلفنی"
           >
-            <Phone size={18} />
+            <Phone size={17} />
           </a>
 
           <button
             onClick={toggleSound}
-            className="chip rounded-full w-10 h-10 hidden sm:flex items-center justify-center"
+            className="chip rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden sm:flex items-center justify-center"
             aria-label={soundOn ? "قطع صدا" : "وصل صدا"}
           >
-            {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            {soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
 
           <button
             onClick={toggleTheme}
-            className="chip rounded-full w-10 h-10 flex items-center justify-center"
+            className="chip rounded-full w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center"
             aria-label="تغییر تم ماتریکس"
             title="تم ماتریکس"
           >
-            {theme === "pop" ? <Moon size={18} /> : <Sun size={18} />}
+            {theme === "pop" ? <Moon size={17} /> : <Sun size={17} />}
           </button>
 
           <button
-            onClick={onOpenTray}
-            className="relative btn-primary rounded-full px-4 h-10 flex items-center gap-2 font-extrabold text-sm"
+            onClick={() => onOpenTray("cart")}
+            className="relative btn-primary rounded-full px-3 sm:px-4 h-9 sm:h-10 flex items-center gap-1.5 sm:gap-2 font-extrabold text-xs sm:text-sm"
             aria-label="سینی سفارش"
           >
-            <ShoppingBag size={18} />
+            <ShoppingBag size={17} />
             <span className="hidden sm:inline">سینی من</span>
             {trayCount > 0 && (
               <span className="pop-in absolute -top-1.5 -left-1.5 w-6 h-6 rounded-full bg-[var(--yellow)] text-[#142850] text-xs font-black flex items-center justify-center border-2 border-[var(--bg)]">

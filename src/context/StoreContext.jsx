@@ -1,25 +1,70 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
 import { MENU, BRAND } from "../data/menuData.js";
+import { fetchBootstrap, fetchOrderApi } from "../utils/ordersApi.js";
 
 const StoreContext = createContext(null);
 
 const ALL_ITEMS = Object.values(MENU).flatMap((c) => c.items);
 
-export function findItem(id) {
+function mergeItemWithOverride(base, ov = {}) {
+  return {
+    ...base,
+    name: typeof ov.name === "string" && ov.name.trim() ? ov.name : base.name,
+    price: typeof ov.price === "number" && ov.price > 0 ? ov.price : base.price,
+    doublePrice:
+      ov.doublePrice === null
+        ? null
+        : typeof ov.doublePrice === "number" && ov.doublePrice > 0
+        ? ov.doublePrice
+        : base.doublePrice ?? null,
+    available: (ov.available ?? base.available) !== false,
+    image: ov.image !== undefined ? ov.image : base.image || null,
+    icon: ov.icon !== undefined ? ov.icon : base.icon || null,
+    art: ov.art !== undefined ? ov.art : base.art || { kind: "burger" },
+    ingredients: Array.isArray(ov.ingredients) ? ov.ingredients : base.ingredients || [],
+    note: ov.note !== undefined ? ov.note : base.note ?? null,
+    badge: ov.badge !== undefined ? ov.badge : base.badge ?? null,
+    moods: Array.isArray(ov.moods) ? ov.moods : base.moods || ["classic"],
+  };
+}
+
+export function findItem(id, overrides = {}, customItems = []) {
+  const findBase = (targetId) =>
+    ALL_ITEMS.find((i) => i.id === targetId) ||
+    customItems.find((i) => i.id === targetId);
+
   if (typeof id === "string" && id.endsWith("-double")) {
-    const baseId = id.replace("-double", "");
-    const baseItem = ALL_ITEMS.find((i) => i.id === baseId);
-    if (baseItem && baseItem.doublePrice) {
-      return {
-        ...baseItem,
-        id,
-        name: `${baseItem.name} (دبل)`,
-        price: baseItem.doublePrice,
-      };
+    const baseId = id.slice(0, -"-double".length);
+    const baseItem = findBase(baseId);
+    if (baseItem) {
+      const merged = mergeItemWithOverride(baseItem, overrides[baseId]);
+      if (merged.doublePrice) {
+        return {
+          ...merged,
+          id,
+          name: `${merged.name} (دبل)`,
+          price: merged.doublePrice,
+        };
+      }
     }
   }
-  return ALL_ITEMS.find((i) => i.id === id) || null;
+  const base = findBase(id);
+  if (!base) return null;
+  return mergeItemWithOverride(base, overrides[base.id]);
 }
+
+const DEFAULT_SETTINGS = {
+  storeOpenOverride: "auto",
+  acceptingOrders: true,
+  deliveryFee: 45000,
+  freeDeliveryThreshold: 0,
+  estimatedPrepMinutes: 25,
+  cardNumber: "6037-9900-0000-0000",
+  cardOwner: "مدیریت برگر گایز اردبیل",
+  bankName: "بانک ملی ایران",
+  allowPayAtLocation: true,
+  hours: BRAND.hours,
+};
 
 export function StoreProvider({ children }) {
   /* ---------------- Theme ---------------- */
@@ -45,6 +90,54 @@ export function StoreProvider({ children }) {
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === "pop" ? "matrix" : "pop")), []);
 
+  /* ---------------- Server bootstrap (menu overrides + custom items + store settings) ---------------- */
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [menuOverrides, setMenuOverrides] = useState({});
+  const [customItems, setCustomItems] = useState([]);
+
+  const refreshBootstrap = useCallback(async () => {
+    try {
+      const data = await fetchBootstrap();
+      if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+      if (data?.menuOverrides) setMenuOverrides(data.menuOverrides);
+      if (Array.isArray(data?.customItems)) setCustomItems(data.customItems);
+    } catch {
+      /* offline fallback to defaults */
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshBootstrap();
+    const onFocus = () => refreshBootstrap();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshBootstrap]);
+
+  const liveMenu = useMemo(() => {
+    const out = {};
+    for (const [key, cat] of Object.entries(MENU)) {
+      const baseMapped = cat.items.map((item) =>
+        mergeItemWithOverride(item, menuOverrides[item.id])
+      );
+      const addedForCat = customItems
+        .filter((item) => item.category === key)
+        .map((item) => ({
+          ...mergeItemWithOverride(item, menuOverrides[item.id]),
+          isCustom: true,
+        }));
+      out[key] = {
+        ...cat,
+        items: [...baseMapped, ...addedForCat],
+      };
+    }
+    return out;
+  }, [menuOverrides, customItems]);
+
+  const findLiveItem = useCallback(
+    (id) => findItem(id, menuOverrides, customItems),
+    [menuOverrides, customItems]
+  );
+
   /* ---------------- Tray (cart) ---------------- */
   const [tray, setTray] = useState(() => {
     try {
@@ -62,13 +155,18 @@ export function StoreProvider({ children }) {
     }
   }, [tray]);
 
-  const addToTray = useCallback((id, qty = 1) => {
-    setTray((t) => {
-      const found = t.find((r) => r.id === id);
-      if (found) return t.map((r) => (r.id === id ? { ...r, qty: r.qty + qty } : r));
-      return [...t, { id, qty }];
-    });
-  }, []);
+  const addToTray = useCallback(
+    (id, qty = 1) => {
+      const item = findItem(id, menuOverrides, customItems);
+      if (item && item.available === false) return;
+      setTray((t) => {
+        const found = t.find((r) => r.id === id);
+        if (found) return t.map((r) => (r.id === id ? { ...r, qty: r.qty + qty } : r));
+        return [...t, { id, qty }];
+      });
+    },
+    [menuOverrides, customItems]
+  );
 
   const removeFromTray = useCallback((id) => {
     setTray((t) => t.filter((r) => r.id !== id));
@@ -87,9 +185,9 @@ export function StoreProvider({ children }) {
   const trayLines = useMemo(
     () =>
       tray
-        .map((r) => ({ ...r, item: findItem(r.id) }))
+        .map((r) => ({ ...r, item: findLiveItem(r.id) }))
         .filter((r) => r.item),
-    [tray]
+    [tray, findLiveItem]
   );
   const trayCount = useMemo(() => trayLines.reduce((s, r) => s + r.qty, 0), [trayLines]);
   const trayTotal = useMemo(
@@ -97,20 +195,89 @@ export function StoreProvider({ children }) {
     [trayLines]
   );
 
+  /* ---------------- Customer Tracked Orders ---------------- */
+  const [trackedTokens, setTrackedTokens] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("bg-my-orders") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [trackedOrders, setTrackedOrders] = useState([]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("bg-my-orders", JSON.stringify(trackedTokens));
+    } catch {
+      /* ignore */
+    }
+  }, [trackedTokens]);
+
+  const addTrackedOrder = useCallback((order, trackingToken) => {
+    setTrackedTokens((prev) => {
+      const next = [
+        { orderCode: order.orderCode, trackingToken, createdAt: order.createdAt },
+        ...prev.filter((p) => p.orderCode !== order.orderCode),
+      ].slice(0, 12);
+      return next;
+    });
+    setTrackedOrders((prev) => [order, ...prev.filter((o) => o.orderCode !== order.orderCode)]);
+  }, []);
+
+  const refreshTrackedOrders = useCallback(async () => {
+    if (trackedTokens.length === 0) {
+      setTrackedOrders([]);
+      return;
+    }
+    const results = await Promise.all(
+      trackedTokens.slice(0, 8).map(async (entry) => {
+        try {
+          const data = await fetchOrderApi(entry.orderCode, entry.trackingToken);
+          return data.order;
+        } catch {
+          return null;
+        }
+      })
+    );
+    setTrackedOrders(results.filter(Boolean));
+  }, [trackedTokens]);
+
+  useEffect(() => {
+    refreshTrackedOrders();
+  }, [refreshTrackedOrders]);
+
+  const activeOrderCount = useMemo(
+    () =>
+      trackedOrders.filter((o) => !["completed", "cancelled"].includes(o.status)).length,
+    [trackedOrders]
+  );
+
+  useEffect(() => {
+    if (activeOrderCount === 0) return;
+    const id = setInterval(() => {
+      refreshTrackedOrders();
+    }, 20000);
+    return () => clearInterval(id);
+  }, [activeOrderCount, refreshTrackedOrders]);
+
   /* ---------------- Filters ---------------- */
   const [category, setCategory] = useState("burgers");
   const [mood, setMood] = useState(null);
   const [query, setQuery] = useState("");
 
   const filteredItems = useMemo(() => {
-    let items = MENU[category]?.items || [];
-    if (mood) items = items.filter((i) => i.moods.includes(mood));
+    let items = liveMenu[category]?.items || [];
+    if (mood) items = items.filter((i) => (i.moods || []).includes(mood));
     if (query.trim()) {
       const q = query.trim();
-      items = items.filter((i) => i.name.includes(q) || i.ingredients.some((ing) => ing.includes(q)));
+      items = items.filter(
+        (i) =>
+          i.name.includes(q) ||
+          (i.ingredients || []).some((ing) => ing.includes(q))
+      );
     }
     return items;
-  }, [category, mood, query]);
+  }, [liveMenu, category, mood, query]);
 
   /* ---------------- Live open/closed status (ticks every minute) ---------------- */
   const [now, setNow] = useState(() => new Date());
@@ -119,7 +286,13 @@ export function StoreProvider({ children }) {
     return () => clearInterval(id);
   }, []);
   const hour = now.getHours() + now.getMinutes() / 60;
-  const isOpen = hour >= BRAND.hours.open && hour < BRAND.hours.close;
+  const autoOpen = hour >= BRAND.hours.open && hour < BRAND.hours.close;
+  const isOpen =
+    settings.storeOpenOverride === "open"
+      ? true
+      : settings.storeOpenOverride === "closed"
+      ? false
+      : autoOpen;
 
   /* ---------------- Sound feedback (Web Audio) ---------------- */
   const [soundOn, setSoundOn] = useState(() => {
@@ -132,15 +305,35 @@ export function StoreProvider({ children }) {
 
   const playSound = useCallback(
     (type = "pop") => {
-      if (!soundOn) return;
+      if (!soundOn && type !== "bellForce") return;
       try {
         const ctx = playSound._ctx || (playSound._ctx = new (window.AudioContext || window.webkitAudioContext)());
         if (ctx.state === "suspended") ctx.resume();
+        const t = ctx.currentTime;
+
+        if (type === "bell" || type === "bellForce") {
+          const notes = [880, 1174.66];
+          notes.forEach((freq, idx) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type = "triangle";
+            o.connect(g);
+            g.connect(ctx.destination);
+            const start = t + idx * 0.14;
+            o.frequency.setValueAtTime(freq, start);
+            g.gain.setValueAtTime(0.001, start);
+            g.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, start + 0.45);
+            o.start(start);
+            o.stop(start + 0.46);
+          });
+          return;
+        }
+
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.connect(g);
         g.connect(ctx.destination);
-        const t = ctx.currentTime;
         if (type === "pop") {
           o.frequency.setValueAtTime(520, t);
           o.frequency.exponentialRampToValueAtTime(880, t + 0.08);
@@ -184,6 +377,12 @@ export function StoreProvider({ children }) {
   const value = {
     theme,
     toggleTheme,
+    settings,
+    menuOverrides,
+    customItems,
+    liveMenu,
+    refreshBootstrap,
+    findLiveItem,
     tray,
     trayLines,
     trayCount,
@@ -192,6 +391,11 @@ export function StoreProvider({ children }) {
     removeFromTray,
     changeQty,
     clearTray,
+    trackedTokens,
+    trackedOrders,
+    activeOrderCount,
+    addTrackedOrder,
+    refreshTrackedOrders,
     category,
     setCategory,
     mood,
