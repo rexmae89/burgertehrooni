@@ -50,7 +50,7 @@ export default function ContactSection() {
               dir="ltr"
             >
               <Phone size={18} />
-              {faNum(BRAND.phone)}
+              {BRAND.phoneDisplay}
             </a>
 
             <a

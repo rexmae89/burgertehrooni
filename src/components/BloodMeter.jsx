@@ -7,15 +7,25 @@ import ItemArt from "./ItemArt.jsx";
 import SectionTitle from "./SectionTitle.jsx";
 
 export default function BloodMeter() {
-  const { playSound, findLiveItem } = useStore();
+  const { playSound, findLiveItem, addToTray } = useStore();
   const [level, setLevel] = useState(50);
   const [pumped, setPumped] = useState(false);
+  const [added, setAdded] = useState(false);
 
   const tier = useMemo(
     () => BLOOD_LEVELS.find((t) => level <= t.max) || BLOOD_LEVELS[BLOOD_LEVELS.length - 1],
     [level]
   );
   const rec = findLiveItem(tier.rec);
+  const recUnavailable = rec?.available === false;
+
+  const pickRecommended = () => {
+    if (!rec || recUnavailable) return;
+    addToTray(rec.id);
+    playSound("pop");
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1600);
+  };
 
   const pulse = () => {
     setPumped(true);
@@ -108,14 +118,17 @@ export default function BloodMeter() {
                     <span className="mr-2 text-sm font-black font-menu t-red">{priceLabel(rec.price)}</span>
                     <p className="text-sm t-soft mt-1 leading-6">{tier.copy}</p>
                   </div>
-                  <a
-                    href="#menu"
-                    className="btn-primary rounded-xl px-4 py-2.5 font-extrabold text-sm flex items-center gap-1.5 shrink-0"
-                    onClick={() => playSound("pop")}
+                  <button
+                    type="button"
+                    onClick={pickRecommended}
+                    disabled={recUnavailable}
+                    className={`btn-primary rounded-xl px-4 py-2.5 font-extrabold text-sm flex items-center gap-1.5 shrink-0 ${
+                      recUnavailable ? "opacity-45 cursor-not-allowed grayscale" : ""
+                    }`}
                   >
                     <ShoppingBag size={16} />
-                    بردار
-                  </a>
+                    {recUnavailable ? "ناموجود" : added ? "به سینی اضافه شد ✓" : "بردار"}
+                  </button>
                 </div>
               )}
             </div>

@@ -31,7 +31,12 @@ const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = decodeURIComponent(urlObj.pathname);
     const safeRel = path.normalize(pathname).replace(/^(\.\.[/\\])+/, "");
-    let filePath = path.join(DIST_DIR, safeRel === "/" ? "index.html" : safeRel);
+
+    // The admin panel is a page of its own, not a route of the public site.
+    const isAdminPath =
+      safeRel === "/admin" || safeRel === "/admin/" || safeRel.startsWith("/admin/");
+    const target = safeRel === "/" ? "index.html" : isAdminPath ? "/admin.html" : safeRel;
+    let filePath = path.join(DIST_DIR, target);
 
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       filePath = path.join(DIST_DIR, "index.html");

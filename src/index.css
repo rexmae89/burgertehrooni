@@ -74,9 +74,10 @@ body {
 }
 
 /* ---------- Utility classes bound to tokens ---------- */
-.t-ink { color: var(--ink); }
-.t-soft { color: var(--ink-soft); }
-.t-red { color: var(--red); }
+/* Registered as Tailwind utilities so variants like hover:t-ink work. */
+@utility t-ink { color: var(--ink); }
+@utility t-soft { color: var(--ink-soft); }
+@utility t-red { color: var(--red); }
 .bg-card { background: var(--card); }
 .bg-app { background: var(--bg); }
 .brd { border: 1.5px solid var(--line); }

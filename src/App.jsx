@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useStore } from "./context/StoreContext.jsx";
 import Navbar from "./components/Navbar.jsx";
 import Hero from "./components/Hero.jsx";
@@ -12,16 +12,6 @@ import ContactSection from "./components/ContactSection.jsx";
 import Footer from "./components/Footer.jsx";
 import OrderTray from "./components/OrderTray.jsx";
 import MatrixRain from "./components/MatrixRain.jsx";
-import AdminPanel from "./components/AdminPanel.jsx";
-
-function isAdminRoute() {
-  if (typeof window === "undefined") return false;
-  return (
-    window.location.pathname === "/admin" ||
-    window.location.pathname.startsWith("/admin/") ||
-    window.location.hash === "#admin"
-  );
-}
 
 function BloodDivider() {
   return (
@@ -42,37 +32,10 @@ export default function App() {
   const { theme } = useStore();
   const [trayState, setTrayState] = useState({ open: false, tab: "cart" });
   const [selectedItem, setSelectedItem] = useState(null);
-  const [adminView, setAdminView] = useState(() => isAdminRoute());
-
-  useEffect(() => {
-    const syncRoute = () => setAdminView(isAdminRoute());
-    window.addEventListener("popstate", syncRoute);
-    window.addEventListener("hashchange", syncRoute);
-    return () => {
-      window.removeEventListener("popstate", syncRoute);
-      window.removeEventListener("hashchange", syncRoute);
-    };
-  }, []);
-
-  const enterAdmin = () => {
-    window.history.pushState({}, "", "/admin");
-    setAdminView(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const exitAdmin = () => {
-    window.history.pushState({}, "", "/");
-    setAdminView(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
 
   const openTray = (tab = "cart") => {
     setTrayState({ open: true, tab: typeof tab === "string" ? tab : "cart" });
   };
-
-  if (adminView) {
-    return <AdminPanel onExitAdmin={exitAdmin} />;
-  }
 
   return (
     <div className="min-h-screen bg-app">
@@ -91,7 +54,7 @@ export default function App() {
         <ContactSection />
       </main>
 
-      <Footer onOpenAdmin={enterAdmin} />
+      <Footer />
 
       <MenuItemModal item={selectedItem} onClose={() => setSelectedItem(null)} />
       <OrderTray

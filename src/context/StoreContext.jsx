@@ -4,6 +4,30 @@ import { fetchBootstrap, fetchOrderApi } from "../utils/ordersApi.js";
 
 const StoreContext = createContext(null);
 
+/* Business hours are always evaluated in Tehran, never on the visitor's clock. */
+const TEHRAN_TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Tehran",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function tehranClock(date = new Date()) {
+  const parts = TEHRAN_TIME_FORMAT.formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value || 0);
+  return { hour, minute };
+}
+
+function isWithinHours(hours, hourFloat) {
+  const open = Number(hours?.open ?? 0);
+  const close = Number(hours?.close ?? 24);
+  if (!Number.isFinite(open) || !Number.isFinite(close) || open === close) return true;
+  return close > open
+    ? hourFloat >= open && hourFloat < close
+    : hourFloat >= open || hourFloat < close;
+}
+
 const ALL_ITEMS = Object.values(MENU).flatMap((c) => c.items);
 
 function mergeItemWithOverride(base, ov = {}) {
@@ -59,9 +83,9 @@ const DEFAULT_SETTINGS = {
   deliveryFee: 45000,
   freeDeliveryThreshold: 0,
   estimatedPrepMinutes: 25,
-  cardNumber: "6037-9900-0000-0000",
-  cardOwner: "مدیریت برگر گایز اردبیل",
-  bankName: "بانک ملی ایران",
+  cardNumber: "",
+  cardOwner: "",
+  bankName: "",
   allowPayAtLocation: true,
   hours: BRAND.hours,
 };
@@ -279,20 +303,18 @@ export function StoreProvider({ children }) {
     return items;
   }, [liveMenu, category, mood, query]);
 
-  /* ---------------- Live open/closed status (ticks every minute) ---------------- */
+  /* ---------------- Live open/closed status (Tehran clock, ticks every minute) ---------------- */
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);
-  const hour = now.getHours() + now.getMinutes() / 60;
-  const autoOpen = hour >= BRAND.hours.open && hour < BRAND.hours.close;
-  const isOpen =
-    settings.storeOpenOverride === "open"
-      ? true
-      : settings.storeOpenOverride === "closed"
-      ? false
-      : autoOpen;
+  const clock = useMemo(() => tehranClock(now), [now]);
+  const isOpen = useMemo(() => {
+    if (settings.storeOpenOverride === "open") return true;
+    if (settings.storeOpenOverride === "closed") return false;
+    return isWithinHours(settings.hours || BRAND.hours, clock.hour + clock.minute / 60);
+  }, [settings.storeOpenOverride, settings.hours, clock]);
 
   /* ---------------- Sound feedback (Web Audio) ---------------- */
   const [soundOn, setSoundOn] = useState(() => {
@@ -405,6 +427,7 @@ export function StoreProvider({ children }) {
     filteredItems,
     isOpen,
     now,
+    clock,
     soundOn,
     toggleSound,
     playSound,

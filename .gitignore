@@ -25,7 +25,7 @@ Thumbs.db
 .claude/
 
 # Runtime orders database & uploaded receipts
-data/
+/data/
 
 # Logs
 *.log

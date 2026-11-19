@@ -12,6 +12,32 @@ const DB_FILE = path.join(DATA_DIR, "db.json");
 
 const ALL_BASE_ITEMS = Object.values(MENU).flatMap((c) => c.items);
 
+/* Business hours are always evaluated in Tehran, not on the server's clock. */
+const TEHRAN_TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Tehran",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function tehranHourFloat(date = new Date()) {
+  const parts = TEHRAN_TIME_FORMAT.formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value || 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value || 0);
+  return hour + minute / 60;
+}
+
+export function isStoreOpen(settings, date = new Date()) {
+  if (settings?.storeOpenOverride === "open") return true;
+  if (settings?.storeOpenOverride === "closed") return false;
+  const hours = settings?.hours || BRAND.hours;
+  const open = Number(hours?.open ?? 0);
+  const close = Number(hours?.close ?? 24);
+  if (!Number.isFinite(open) || !Number.isFinite(close) || open === close) return true;
+  const now = tehranHourFloat(date);
+  return close > open ? now >= open && now < close : now >= open || now < close;
+}
+
 export function normalizeDigits(str = "") {
   return String(str)
     .replace(/[۰-۹]/g, (d) => "0123456789"["۰۱۲۳۴۵۶۷۸۹".indexOf(d)])
@@ -19,7 +45,8 @@ export function normalizeDigits(str = "") {
 }
 
 function hashPin(pin, salt = crypto.randomBytes(16).toString("hex")) {
-  const hash = crypto.scryptSync(String(pin), salt, 32).toString("hex");
+  const clean = normalizeDigits(String(pin ?? "")).trim();
+  const hash = crypto.scryptSync(clean, salt, 32).toString("hex");
   return `${salt}:${hash}`;
 }
 
@@ -32,20 +59,94 @@ export function verifyPin(pin, storedHash) {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
+const WEAK_PINS = new Set([
+  "1234",
+  "12345",
+  "123456",
+  "0000",
+  "1111",
+  "2222",
+  "3333",
+  "4444",
+  "5555",
+  "6666",
+  "7777",
+  "8888",
+  "9999",
+  "4321",
+  "admin",
+  "password",
+]);
+
+function isWeakPin(pin) {
+  // "1111", "aaaa", "1234", "password" and friends are refused.
+  return WEAK_PINS.has(pin) || /^(\w)\1*$/.test(pin);
+}
+
+function generatePin() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function writeInitialPinFile(pin) {
+  try {
+    ensureDirs();
+    const file = path.join(DATA_DIR, "INITIAL_ADMIN_PIN.txt");
+    fs.writeFileSync(
+      file,
+      `رمز موقت پنل مدیریت برگر گایز: ${pin}\n\n` +
+        "پس از اولین ورود، سایت از شما می‌خواهد رمز جدید تعیین کنید.\n" +
+        "این فایل را بعد از تعیین رمز جدید پاک کنید.\n",
+      "utf8"
+    );
+  } catch {
+    /* the pin is also printed to the console */
+  }
+}
+
+/* Guarantees a real admin PIN exists. Returns true when the
+   database must be written back. */
+function ensureAdminCredentials(db) {
+  // The old hard-coded default is treated like "no PIN at all":
+  // it is replaced with a generated one, and the owner has to set
+  // their own after the first login.
+  const hasLegacyDefault = db.adminPinHash ? verifyPin("1234", db.adminPinHash) : false;
+  if (db.adminPinHash && !hasLegacyDefault) {
+    return false;
+  }
+
+  const envPin = normalizeDigits(String(process.env.ADMIN_PIN || "")).trim();
+  if (envPin) {
+    db.adminPinHash = hashPin(envPin);
+    db.mustChangePin = false;
+    return true;
+  }
+
+  const pin = generatePin();
+  db.adminPinHash = hashPin(pin);
+  db.mustChangePin = true;
+  writeInitialPinFile(pin);
+  console.log(
+    `\n[i] رمز اولیه پنل مدیریت: ${pin}\n` +
+      `    در data/INITIAL_ADMIN_PIN.txt ذخیره شد؛ پس از اولین ورود باید تغییرش دهید.\n`
+  );
+  return true;
+}
+
 function defaultDb() {
   return {
     nextOrderSeq: 1001,
     authSecret: crypto.randomBytes(32).toString("hex"),
-    adminPinHash: hashPin("1234"),
+    adminPinHash: null,
+    mustChangePin: true,
     settings: {
       storeOpenOverride: "auto", // "auto" | "open" | "closed"
       acceptingOrders: true,
       deliveryFee: 45000,
       freeDeliveryThreshold: 0,
       estimatedPrepMinutes: 25,
-      cardNumber: "6037-9900-0000-0000",
-      cardOwner: "مدیریت برگر گایز اردبیل",
-      bankName: "بانک ملی ایران",
+      cardNumber: "",
+      cardOwner: "",
+      bankName: "",
       allowPayAtLocation: true,
       hours: BRAND.hours,
     },
@@ -66,25 +167,38 @@ function ensureDirs() {
 export function getDb() {
   if (dbCache) return dbCache;
   ensureDirs();
+  let needsWrite = false;
+
   if (!fs.existsSync(DB_FILE)) {
     dbCache = defaultDb();
-    fs.writeFileSync(DB_FILE, JSON.stringify(dbCache, null, 2), "utf8");
-    return dbCache;
+    needsWrite = true;
+  } else {
+    try {
+      const raw = fs.readFileSync(DB_FILE, "utf8");
+      const parsed = JSON.parse(raw);
+      const def = defaultDb();
+      dbCache = {
+        ...def,
+        ...parsed,
+        settings: { ...def.settings, ...(parsed.settings || {}) },
+        menuOverrides: parsed.menuOverrides || {},
+        customItems: Array.isArray(parsed.customItems) ? parsed.customItems : [],
+        orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      };
+    } catch {
+      dbCache = defaultDb();
+      needsWrite = true;
+    }
   }
-  try {
-    const raw = fs.readFileSync(DB_FILE, "utf8");
-    const parsed = JSON.parse(raw);
-    const def = defaultDb();
-    dbCache = {
-      ...def,
-      ...parsed,
-      settings: { ...def.settings, ...(parsed.settings || {}) },
-      menuOverrides: parsed.menuOverrides || {},
-      customItems: Array.isArray(parsed.customItems) ? parsed.customItems : [],
-      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-    };
-  } catch {
-    dbCache = defaultDb();
+
+  if (ensureAdminCredentials(dbCache)) needsWrite = true;
+
+  if (needsWrite) {
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(dbCache, null, 2), "utf8");
+    } catch {
+      /* the next saveDb() retries */
+    }
   }
   return dbCache;
 }
@@ -137,15 +251,36 @@ export function verifyAdminToken(token) {
   }
 }
 
-export function updateAdminPin(newPin) {
+export function setAdminPin(newPin) {
   const clean = normalizeDigits(String(newPin || "")).trim();
   if (clean.length < 4 || clean.length > 32) {
     throw Object.assign(new Error("رمز عبور باید حداقل ۴ کاراکتر باشد."), { status: 400 });
   }
+  if (isWeakPin(clean)) {
+    throw Object.assign(
+      new Error("این رمز بیش از حد ساده است؛ رمزی با کاراکترهای متفاوت انتخاب کنید."),
+      { status: 400 }
+    );
+  }
   const db = getDb();
   db.adminPinHash = hashPin(clean);
   db.authSecret = crypto.randomBytes(32).toString("hex");
+  db.mustChangePin = false;
   return saveDb();
+}
+
+const ORDER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function createOrderCode(db) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code += ORDER_CODE_ALPHABET[crypto.randomInt(ORDER_CODE_ALPHABET.length)];
+    }
+    const candidate = `BG-${code}`;
+    if (!db.orders.some((o) => o.orderCode === candidate)) return candidate;
+  }
+  return `BG-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
 }
 
 export function isBaseMenuItem(id) {
@@ -266,6 +401,7 @@ export function sanitizeOrderForCustomer(order, fullAccess = false) {
     total: order.total,
     paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus,
+    hasReceipt: Boolean(order.receiptImageUrl),
     status: order.status,
     rejectReason: order.rejectReason,
     estimatedPrepMinutes: order.estimatedPrepMinutes,

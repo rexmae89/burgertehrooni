@@ -36,6 +36,7 @@ import {
   fetchOrderApi,
   formatTimeFa,
   normalizeDigits,
+  orderReceiptUrl,
   reuploadReceiptApi,
   timeAgoFa,
 } from "../utils/ordersApi.js";
@@ -287,9 +288,9 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
           <MessageCircle size={13} />
           پشتیبانی واتساپ
         </a>
-        {order.receiptImageUrl && (
+        {(order.receiptImageUrl || order.hasReceipt) && trackingToken && (
           <a
-            href={order.receiptImageUrl}
+            href={orderReceiptUrl(order.orderCode, trackingToken)}
             target="_blank"
             rel="noreferrer"
             className="text-[11px] font-extrabold t-red flex items-center gap-1"
@@ -312,6 +313,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     clearTray,
     playSound,
     settings,
+    isOpen,
     refreshBootstrap,
     trackedOrders,
     trackedTokens,
@@ -385,6 +387,16 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
   const grandTotal = trayTotal + deliveryFee;
 
+  const cardReady = Boolean(String(settings.cardNumber || "").trim());
+  const paymentBlocked = !cardReady && !settings.allowPayAtLocation;
+
+  // Without a configured card number, card-to-card is not an option.
+  useEffect(() => {
+    if (!cardReady && settings.allowPayAtLocation && paymentMethod === "card_to_card") {
+      setPaymentMethod("pay_at_location");
+    }
+  }, [cardReady, settings.allowPayAtLocation, paymentMethod]);
+
   const orderText = useMemo(
     () => buildOrderText(trayLines, trayTotal, tableNumber),
     [trayLines, trayTotal, tableNumber]
@@ -455,6 +467,12 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
   const handleSubmitOrder = async () => {
     setErrorMsg("");
+    if (paymentMethod === "card_to_card" && !cardReady) {
+      setErrorMsg(
+        "پرداخت کارت‌به‌کارت هنوز توسط رستوران تنظیم نشده است؛ لطفاً «پرداخت در محل» را انتخاب کنید."
+      );
+      return;
+    }
     if (paymentMethod === "card_to_card" && !receiptDataUrl && !normalizeDigits(receiptRefCode).trim()) {
       setErrorMsg("لطفاً تصویر فیش واریزی را آپلود کنید یا شماره پیگیری / ۴ رقم آخر کارت را وارد نمایید.");
       return;
@@ -656,6 +674,17 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                     <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-xs font-bold text-amber-400 flex items-center gap-2">
                       <AlertCircle size={16} className="shrink-0" />
                       <span>ثبت سفارش آنلاین هم‌اکنون موقتاً متوقف است. لطفاً تماس بگیرید.</span>
+                    </div>
+                  )}
+
+                  {!isOpen && settings.acceptingOrders && (
+                    <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-xs font-bold text-amber-400 flex items-center gap-2">
+                      <Clock size={16} className="shrink-0" />
+                      <span>
+                        ساعت کاری رستوران تمام شده است؛ ثبت سفارش آنلاین از ساعت{" "}
+                        {faNum(settings.hours?.open ?? 12)} تا {faNum(settings.hours?.close ?? 24)}{" "}
+                        فعال است.
+                      </span>
                     </div>
                   )}
 
@@ -948,32 +977,46 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                   {/* -------- STEP 3: PAYMENT (CARD TO CARD) -------- */}
                   {step === 3 && (
                     <div className="space-y-3.5">
-                      {settings.allowPayAtLocation && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setPaymentMethod("card_to_card")}
-                            className={`p-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 ${
-                              paymentMethod === "card_to_card"
-                                ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
-                                : "bg-[var(--bg-2)] border-[var(--line)] t-soft"
-                            }`}
-                          >
-                            <CreditCard size={15} className="t-red" />
-                            <span>کارت‌به‌کارت</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPaymentMethod("pay_at_location")}
-                            className={`p-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 ${
-                              paymentMethod === "pay_at_location"
-                                ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
-                                : "bg-[var(--bg-2)] border-[var(--line)] t-soft"
-                            }`}
-                          >
-                            <Store size={15} />
-                            <span>پرداخت در محل</span>
-                          </button>
+                      {paymentBlocked && (
+                        <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-[11px] font-bold text-amber-400 leading-6">
+                          پرداخت آنلاین هنوز توسط رستوران فعال نشده است. لطفاً تلفنی سفارش دهید.
+                        </div>
+                      )}
+
+                      {(cardReady || settings.allowPayAtLocation) && (
+                        <div
+                          className={`grid gap-2 ${
+                            cardReady && settings.allowPayAtLocation ? "grid-cols-2" : "grid-cols-1"
+                          }`}
+                        >
+                          {cardReady && (
+                            <button
+                              type="button"
+                              onClick={() => setPaymentMethod("card_to_card")}
+                              className={`p-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 ${
+                                paymentMethod === "card_to_card"
+                                  ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
+                                  : "bg-[var(--bg-2)] border-[var(--line)] t-soft"
+                              }`}
+                            >
+                              <CreditCard size={15} className="t-red" />
+                              <span>کارت‌به‌کارت</span>
+                            </button>
+                          )}
+                          {settings.allowPayAtLocation && (
+                            <button
+                              type="button"
+                              onClick={() => setPaymentMethod("pay_at_location")}
+                              className={`p-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 ${
+                                paymentMethod === "pay_at_location"
+                                  ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
+                                  : "bg-[var(--bg-2)] border-[var(--line)] t-soft"
+                              }`}
+                            >
+                              <Store size={15} />
+                              <span>پرداخت در محل</span>
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -1136,14 +1179,14 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                       </div>
                       <button
                         type="button"
-                        disabled={hasUnavailableItem || !settings.acceptingOrders}
+                        disabled={hasUnavailableItem || !settings.acceptingOrders || !isOpen}
                         onClick={() => {
                           setErrorMsg("");
                           setStep(2);
                           playSound("pop");
                         }}
                         className={`btn-primary w-full rounded-2xl py-3 font-black text-sm flex items-center justify-center gap-2 ${
-                          hasUnavailableItem || !settings.acceptingOrders
+                          hasUnavailableItem || !settings.acceptingOrders || !isOpen
                             ? "opacity-45 cursor-not-allowed"
                             : ""
                         }`}
@@ -1196,10 +1239,12 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                       <button
                         type="button"
                         onClick={() => {
-                          if (validateStep2()) {
-                            setStep(3);
-                            playSound("pop");
+                          if (!validateStep2()) return;
+                          if (!cardReady && settings.allowPayAtLocation) {
+                            setPaymentMethod("pay_at_location");
                           }
+                          setStep(3);
+                          playSound("pop");
                         }}
                         className="btn-primary rounded-2xl px-4 py-3 font-black text-xs sm:text-sm flex-1 flex items-center justify-center gap-1.5"
                       >
@@ -1222,7 +1267,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                       </button>
                       <button
                         type="button"
-                        disabled={submitting}
+                        disabled={submitting || paymentBlocked}
                         onClick={handleSubmitOrder}
                         className="btn-primary rounded-2xl px-4 py-3 font-black text-xs sm:text-sm flex-1 flex items-center justify-center gap-2"
                       >
@@ -1275,6 +1320,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
             {lookupError && (
               <p className="text-xs font-bold text-red-400">{lookupError}</p>
             )}
+
+            <p className="text-[11px] t-soft font-bold leading-6">
+              جستجو با کد، فقط برای سفارش‌هایی کار می‌کند که با همین دستگاه ثبت شده‌اند. اگر سفارش را
+              روی دستگاه دیگری ثبت کرده‌اید، با پشتیبانی تماس بگیرید.
+            </p>
 
             {lookupResult && (
               <div className="space-y-2">

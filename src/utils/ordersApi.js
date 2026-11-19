@@ -155,21 +155,10 @@ export async function compressImageToDataUrl(
 }
 
 async function requestJson(url, options = {}) {
-  const token = (() => {
-    try {
-      return localStorage.getItem("bg-admin-token");
-    } catch {
-      return null;
-    }
-  })();
-
   const headers = {
     "Content-Type": "application/json",
     ...(options.headers || {}),
   };
-  if (token && url.startsWith("/api/admin")) {
-    headers.Authorization = `Bearer ${token}`;
-  }
 
   const res = await fetch(url, {
     credentials: "include",
@@ -178,7 +167,10 @@ async function requestJson(url, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw Object.assign(new Error(data.error || "خطا در ارتباط با سرور"), { status: res.status });
+    throw Object.assign(new Error(data.error || "خطا در ارتباط با سرور"), {
+      status: res.status,
+      code: data.code,
+    });
   }
   return data;
 }
@@ -225,3 +217,13 @@ export const adminDeleteMenuItemApi = (id) =>
   requestJson(`/api/admin/menu/items/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const adminUpdateSettingsApi = (payload) =>
   requestJson("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
+export const adminChangePinApi = (payload) =>
+  requestJson("/api/admin/pin", { method: "POST", body: JSON.stringify(payload) });
+
+/* The uploaded receipt of an order is only served to its owner
+   (tracking token) or to a signed-in admin. */
+export const orderReceiptUrl = (orderCode, token) =>
+  `/api/orders/${encodeURIComponent(orderCode)}/receipt${
+    token ? `?token=${encodeURIComponent(token)}` : ""
+  }`;
+

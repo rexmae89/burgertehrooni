@@ -7,7 +7,8 @@ import {
   verifyPin,
   createAdminToken,
   verifyAdminToken,
-  updateAdminPin,
+  setAdminPin,
+  createOrderCode,
   isBaseMenuItem,
   resolveMenuItem,
   saveReceiptDataUrl,
@@ -17,15 +18,24 @@ import {
   normalizeDigits,
   ORDER_STATUS_LABELS,
   UPLOADS_DIR,
+  isStoreOpen,
   registerSseClient,
   broadcastAdminEvent,
 } from "./store.js";
+import { clientIp, hit, reset as resetRateLimit } from "./rateLimit.js";
+
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "SAMEORIGIN",
+};
 
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
     ...extraHeaders,
   });
   res.end(body);
@@ -39,23 +49,97 @@ function parseCookies(req) {
     if (idx > 0) {
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      out[k] = decodeURIComponent(v);
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
     }
   });
   return out;
 }
 
+/* Admin sessions live only in an HttpOnly cookie: no token in the
+   URL, no token in localStorage. */
 function getAuthToken(req) {
-  const auth = req.headers.authorization || "";
-  if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
   const cookies = parseCookies(req);
-  if (cookies.bg_admin_token) return cookies.bg_admin_token;
-  return null;
+  return cookies.bg_admin_token || null;
 }
 
-function isAdminAuthenticated(req, urlObj) {
-  const token = getAuthToken(req) || urlObj?.searchParams?.get("token");
-  return verifyAdminToken(token);
+function isAdminAuthenticated(req) {
+  return verifyAdminToken(getAuthToken(req));
+}
+
+function isSecureRequest(req) {
+  const proto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim();
+  if (proto) return proto === "https";
+  return Boolean(req.socket?.encrypted);
+}
+
+function adminCookieHeader(req, token, maxAgeSeconds) {
+  const parts = [
+    `bg_admin_token=${encodeURIComponent(token || "")}`,
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isSecureRequest(req)) parts.push("Secure");
+  return parts.join("; ");
+}
+
+/* Reject cross-site state changes that would ride on the admin cookie. */
+function isSameOriginRequest(req) {
+  const site = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  if (site && site !== "same-origin" && site !== "none") return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const host = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+      .split(",")[0]
+      .trim();
+    return Boolean(host) && new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function tokenMatches(candidate, expected) {
+  if (typeof candidate !== "string" || typeof expected !== "string") return false;
+  if (!candidate || candidate.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
+
+const LOGIN_LIMIT = { windowMs: 10 * 60_000, max: 8 };
+const ORDER_LIMIT = { windowMs: 10 * 60_000, max: 20 };
+const LOOKUP_LIMIT = { windowMs: 5 * 60_000, max: 25 };
+
+function tooManyRequests(res, limit, message) {
+  sendJson(res, 429, { error: message }, { "Retry-After": String(limit.retryAfterSec) });
+  return true;
+}
+
+function streamUploadFile(res, filename, cacheControl) {
+  const filePath = path.join(UPLOADS_DIR, path.basename(filename));
+  if (!fs.existsSync(filePath)) {
+    sendJson(res, 404, { error: "فایل یافت نشد." });
+    return true;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+  res.writeHead(200, {
+    "Content-Type": mime,
+    "Cache-Control": cacheControl,
+    ...SECURITY_HEADERS,
+  });
+  fs.createReadStream(filePath).pipe(res);
+  return true;
 }
 
 function readJsonBody(req, maxBytes = 8 * 1024 * 1024) {
@@ -170,7 +254,13 @@ function categoryDefaultKind(category) {
 
 function findOrderByCode(codeParam) {
   const db = getDb();
-  const norm = normalizeDigits(decodeURIComponent(codeParam || ""))
+  let raw = String(codeParam || "");
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    /* keep the raw value when the escape sequence is malformed */
+  }
+  const norm = normalizeDigits(raw)
     .replace(/^#+/, "")
     .trim()
     .toUpperCase();
@@ -183,25 +273,26 @@ export async function handleApiRequest(req, res) {
   const pathname = urlObj.pathname;
   const method = (req.method || "GET").toUpperCase();
 
-  // Serve uploaded receipts and food photos safely
+  if (
+    !["GET", "HEAD", "OPTIONS"].includes(method) &&
+    !isSameOriginRequest(req)
+  ) {
+    sendJson(res, 403, { error: "درخواست از منبع نامعتبر رد شد." });
+    return true;
+  }
+
+  // Food photos are public; payment receipts stay behind the admin session.
   if (method === "GET" && pathname.startsWith("/uploads/")) {
     const filename = path.basename(pathname);
     if (!/^(receipt|item)-[a-z0-9-]+\.(jpg|jpeg|png|webp)$/.test(filename)) {
-      return sendJson(res, 404, { error: "فایل یافت نشد." }), true;
+      sendJson(res, 404, { error: "فایل یافت نشد." });
+      return true;
     }
-    const filePath = path.join(UPLOADS_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      return sendJson(res, 404, { error: "فایل یافت نشد." }), true;
+    if (filename.startsWith("receipt-") && !isAdminAuthenticated(req)) {
+      sendJson(res, 403, { error: "دسترسی به تصویر فیش مجاز نیست." });
+      return true;
     }
-    const ext = path.extname(filename).toLowerCase();
-    const mime =
-      ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-    res.writeHead(200, {
-      "Content-Type": mime,
-      "Cache-Control": "public, max-age=604800",
-    });
-    fs.createReadStream(filePath).pipe(res);
-    return true;
+    return streamUploadFile(res, filename, "public, max-age=604800");
   }
 
   if (!pathname.startsWith("/api/")) return false;
@@ -227,6 +318,14 @@ export async function handleApiRequest(req, res) {
 
     // Create new order
     if (method === "POST" && pathname === "/api/orders") {
+      const rate = hit(`order:${clientIp(req)}`, ORDER_LIMIT);
+      if (!rate.allowed) {
+        return tooManyRequests(
+          res,
+          rate,
+          "تعداد سفارش‌های ثبت‌شده از این دستگاه بیش از حد مجاز است. لطفاً چند دقیقه بعد تلاش کنید یا تلفنی تماس بگیرید."
+        );
+      }
       const db = getDb();
       if (!db.settings.acceptingOrders) {
         return (
@@ -235,6 +334,13 @@ export async function handleApiRequest(req, res) {
           }),
           true
         );
+      }
+      if (!isStoreOpen(db.settings)) {
+        sendJson(res, 403, {
+          error:
+            "ساعت کاری رستوران تمام شده است؛ ثبت سفارش آنلاین فقط در ساعات کاری فعال است. لطفاً تلفنی سفارش دهید.",
+        });
+        return true;
       }
 
       const body = await readJsonBody(req);
@@ -270,13 +376,24 @@ export async function handleApiRequest(req, res) {
       }
 
       if (!Array.isArray(body.items) || body.items.length === 0) {
-        return sendJson(res, 400, { error: "سبد سفارش خالی است." }), true;
+        sendJson(res, 400, { error: "سبد سفارش خالی است." });
+        return true;
+      }
+      if (body.items.length > 40) {
+        sendJson(res, 400, { error: "تعداد خطوط سفارش بیش از حد مجاز است." });
+        return true;
       }
 
       const resolvedItems = [];
       let subtotal = 0;
+      let totalQty = 0;
       for (const line of body.items) {
         const qty = Math.max(1, Math.min(50, Math.floor(Number(line.qty) || 1)));
+        totalQty += qty;
+        if (totalQty > 200) {
+          sendJson(res, 400, { error: "تعداد اقلام سفارش بیش از حد مجاز است." });
+          return true;
+        }
         const item = resolveMenuItem(line.id);
         if (!item) {
           return sendJson(res, 400, { error: `آیتم نامعتبر در سبد: ${line.id}` }), true;
@@ -304,6 +421,13 @@ export async function handleApiRequest(req, res) {
       if (paymentMethod === "pay_at_location" && !db.settings.allowPayAtLocation) {
         return sendJson(res, 400, { error: "در حال حاضر فقط پرداخت کارت‌به‌کارت فعال است." }), true;
       }
+      if (paymentMethod === "card_to_card" && !String(db.settings.cardNumber || "").trim()) {
+        sendJson(res, 400, {
+          error:
+            "پرداخت کارت‌به‌کارت هنوز تنظیم نشده است؛ لطفاً «پرداخت در محل» را انتخاب کنید یا تلفنی سفارش دهید.",
+        });
+        return true;
+      }
 
       let receiptImageUrl = null;
       const receiptRefCode = normalizeDigits(body.receiptRefCode || "").trim().slice(0, 32);
@@ -329,8 +453,7 @@ export async function handleApiRequest(req, res) {
       const total = subtotal + deliveryFee;
 
       const now = new Date().toISOString();
-      const seq = db.nextOrderSeq++;
-      const orderCode = `BG-${seq}`;
+      const orderCode = createOrderCode(db);
       const trackingToken = crypto.randomBytes(12).toString("hex");
       const initialStatus = paymentMethod === "card_to_card" ? "awaiting_payment" : "confirmed";
       const initialPaymentStatus =
@@ -377,16 +500,61 @@ export async function handleApiRequest(req, res) {
       return sendJson(res, 201, { order, trackingToken }), true;
     }
 
-    // Track single order by code
+    // Track a single order: the code alone is not enough, the device's
+    // tracking token (or an admin session) is required as well.
     const orderGetMatch = pathname.match(/^\/api\/orders\/([^/]+)$/);
     if (method === "GET" && orderGetMatch) {
+      const lookup = hit(`lookup:${clientIp(req)}`, LOOKUP_LIMIT);
+      if (!lookup.allowed) {
+        return tooManyRequests(
+          res,
+          lookup,
+          "تعداد جستجوی سفارش بیش از حد مجاز است. لطفاً چند دقیقه بعد تلاش کنید."
+        );
+      }
       const order = findOrderByCode(orderGetMatch[1]);
       if (!order) {
-        return sendJson(res, 404, { error: "سفارشی با این کد پیگیری پیدا نشد." }), true;
+        sendJson(res, 404, { error: "سفارشی با این کد پیگیری پیدا نشد." });
+        return true;
       }
       const token = urlObj.searchParams.get("token");
-      const fullAccess = isAdminAuthenticated(req, urlObj) || (token && token === order.trackingToken);
-      return sendJson(res, 200, { order: sanitizeOrderForCustomer(order, fullAccess) }), true;
+      const fullAccess = isAdminAuthenticated(req) || tokenMatches(token, order.trackingToken);
+      if (!fullAccess) {
+        sendJson(res, 403, {
+          error:
+            "برای دیدن وضعیت این سفارش باید از همان دستگاهی که سفارش ثبت شده استفاده کنید. اگر دستگاه را عوض کرده‌اید، با پشتیبانی تماس بگیرید.",
+        });
+        return true;
+      }
+      sendJson(res, 200, { order: sanitizeOrderForCustomer(order, fullAccess) });
+      return true;
+    }
+
+    // Serve an order's receipt image to its owner (tracking token) or an admin.
+    const receiptViewMatch = pathname.match(/^\/api\/orders\/([^/]+)\/receipt$/);
+    if (method === "GET" && receiptViewMatch) {
+      const order = findOrderByCode(receiptViewMatch[1]);
+      if (!order) {
+        sendJson(res, 404, { error: "سفارش پیدا نشد." });
+        return true;
+      }
+      const allowed =
+        isAdminAuthenticated(req) ||
+        tokenMatches(urlObj.searchParams.get("token"), order.trackingToken);
+      if (!allowed) {
+        sendJson(res, 403, { error: "دسترسی به تصویر فیش مجاز نیست." });
+        return true;
+      }
+      if (!order.receiptImageUrl) {
+        sendJson(res, 404, { error: "فیشی برای این سفارش ثبت نشده است." });
+        return true;
+      }
+      const filename = path.basename(order.receiptImageUrl);
+      if (!/^receipt-[a-z0-9-]+\.(jpg|jpeg|png|webp)$/.test(filename)) {
+        sendJson(res, 404, { error: "فایل یافت نشد." });
+        return true;
+      }
+      return streamUploadFile(res, filename, "private, max-age=300");
     }
 
     // Re-upload receipt for an order (e.g. if rejected)
@@ -397,7 +565,7 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 404, { error: "سفارش پیدا نشد." }), true;
       }
       const body = await readJsonBody(req);
-      if (!body.trackingToken || body.trackingToken !== order.trackingToken) {
+      if (!tokenMatches(body.trackingToken, order.trackingToken)) {
         return sendJson(res, 403, { error: "دسترسی مجاز نیست." }), true;
       }
       const receiptRefCode = normalizeDigits(body.receiptRefCode || "").trim().slice(0, 32);
@@ -427,47 +595,87 @@ export async function handleApiRequest(req, res) {
       return sendJson(res, 200, { order }), true;
     }
 
-    // ---------------- ADMIN AUTH ----------------
+    // Admin sessions live in an HttpOnly cookie only.
     if (method === "POST" && pathname === "/api/admin/login") {
-      const body = await readJsonBody(req);
-      const db = getDb();
-      if (!verifyPin(body.pin || "", db.adminPinHash)) {
-        return sendJson(res, 401, { error: "رمز عبور اشتباه است." }), true;
-      }
-      const token = createAdminToken();
-      return (
-        sendJson(
+      const loginKey = `login:${clientIp(req)}`;
+      const rate = hit(loginKey, LOGIN_LIMIT);
+      if (!rate.allowed) {
+        return tooManyRequests(
           res,
-          200,
-          { ok: true, token },
-          {
-            "Set-Cookie": `bg_admin_token=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}`,
-          }
-        ),
-        true
+          rate,
+          "تلاش‌های ورود بیش از حد مجاز است. ده دقیقه بعد دوباره تلاش کنید."
+        );
+      }
+      const body = await readJsonBody(req, 64 * 1024);
+      const db = getDb();
+      if (!db.adminPinHash) {
+        sendJson(res, 503, {
+          error:
+            "رمز ادمین روی این سرور تنظیم نشده است. فایل data/INITIAL_ADMIN_PIN.txt را بررسی کنید.",
+        });
+        return true;
+      }
+      if (!verifyPin(body.pin || "", db.adminPinHash)) {
+        sendJson(res, 401, { error: "رمز عبور اشتباه است." });
+        return true;
+      }
+      resetRateLimit(loginKey);
+      const token = createAdminToken();
+      sendJson(
+        res,
+        200,
+        { ok: true, mustChangePin: Boolean(db.mustChangePin) },
+        { "Set-Cookie": adminCookieHeader(req, token, 7 * 24 * 3600) }
       );
+      return true;
     }
 
     if (method === "POST" && pathname === "/api/admin/logout") {
-      return (
-        sendJson(
-          res,
-          200,
-          { ok: true },
-          { "Set-Cookie": "bg_admin_token=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0" }
-        ),
-        true
-      );
+      sendJson(res, 200, { ok: true }, { "Set-Cookie": adminCookieHeader(req, "", 0) });
+      return true;
     }
 
     if (method === "GET" && pathname === "/api/admin/me") {
-      return sendJson(res, 200, { authenticated: isAdminAuthenticated(req, urlObj) }), true;
+      const authenticated = isAdminAuthenticated(req);
+      sendJson(res, 200, { authenticated, mustChangePin: authenticated ? Boolean(getDb().mustChangePin) : false });
+      return true;
     }
 
     // All remaining /api/admin/* endpoints require auth
     if (pathname.startsWith("/api/admin/")) {
-      if (!isAdminAuthenticated(req, urlObj)) {
-        return sendJson(res, 401, { error: "لطفاً ابتدا وارد پنل مدیریت شوید." }), true;
+      if (!isAdminAuthenticated(req)) {
+        sendJson(res, 401, { error: "لطفاً ابتدا وارد پنل مدیریت شوید." });
+        return true;
+      }
+
+      const adminDb = getDb();
+      const isPinEndpoint = pathname === "/api/admin/pin";
+
+      // A fresh install (or one still on the old default password) must
+      // choose a real PIN before touching anything else.
+      if (adminDb.mustChangePin && !isPinEndpoint) {
+        sendJson(res, 403, {
+          error: "برای ادامه باید رمز عبور ادمین را تغییر دهید.",
+          code: "PIN_CHANGE_REQUIRED",
+        });
+        return true;
+      }
+
+      if (method === "POST" && isPinEndpoint) {
+        const body = await readJsonBody(req, 64 * 1024);
+        if (!adminDb.mustChangePin && !verifyPin(body.currentPin || "", adminDb.adminPinHash)) {
+          sendJson(res, 400, { error: "رمز فعلی درست نیست." });
+          return true;
+        }
+        await setAdminPin(body.newPin);
+        const token = createAdminToken();
+        sendJson(
+          res,
+          200,
+          { ok: true, mustChangePin: false },
+          { "Set-Cookie": adminCookieHeader(req, token, 7 * 24 * 3600) }
+        );
+        return true;
       }
 
       // SSE stream
@@ -905,22 +1113,12 @@ export async function handleApiRequest(req, res) {
         if (typeof body.cardOwner === "string") s.cardOwner = body.cardOwner.trim().slice(0, 60);
         if (typeof body.bankName === "string") s.bankName = body.bankName.trim().slice(0, 40);
 
-        let rotatedToken = null;
-        if (body.newPin && String(body.newPin).trim()) {
-          await updateAdminPin(body.newPin);
-          rotatedToken = createAdminToken();
-        } else {
-          await saveDb();
-        }
+        await saveDb();
 
         broadcastAdminEvent("settings:updated", { settings: publicSettings(s) });
 
-        const headers = rotatedToken
-          ? {
-              "Set-Cookie": `bg_admin_token=${encodeURIComponent(rotatedToken)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}`,
-            }
-          : {};
-        return sendJson(res, 200, { settings: publicSettings(s), token: rotatedToken }, headers), true;
+        sendJson(res, 200, { settings: publicSettings(s) });
+        return true;
       }
     }
 

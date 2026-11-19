@@ -4,12 +4,15 @@ import { useStore } from "../context/StoreContext.jsx";
 import { BRAND, faNum } from "../data/menuData.js";
 
 function OpenStatus() {
-  const { isOpen, now } = useStore();
-  const h = now.getHours();
-  const m = now.getMinutes();
+  const { isOpen, clock } = useStore();
+  const h = clock.hour;
+  const m = clock.minute;
 
   return (
-    <div className="hidden md:flex items-center gap-2 text-sm chip rounded-full px-3 py-1.5">
+    <div
+      className="hidden md:flex items-center gap-2 text-sm chip rounded-full px-3 py-1.5"
+      title="بر اساس ساعت تهران"
+    >
       <span
         className={`w-2.5 h-2.5 rounded-full ${
           isOpen ? "bg-[#2EB872] pulse-dot" : "bg-[var(--red)] pulse-dot-closed"

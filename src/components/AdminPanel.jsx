@@ -49,6 +49,7 @@ import {
   PAYMENT_STATUS_META,
   compressImageToDataUrl,
   adminMeApi,
+  adminChangePinApi,
   adminDeleteOrderApi,
   adminOrdersApi,
   adminStatsApi,
@@ -64,6 +65,12 @@ import {
   normalizeDigits,
   timeAgoFa,
 } from "../utils/ordersApi.js";
+
+/* Turns "650,000" / "۶۵۰٬۰۰۰" / 650000 into 650000. */
+const digitsToNumber = (value) => {
+  const digits = normalizeDigits(String(value ?? "")).replace(/[^\d]/g, "");
+  return digits ? Number(digits) : 0;
+};
 
 function PrintReceiptSheet({ order }) {
   if (!order) return null;
@@ -135,7 +142,7 @@ function PrintReceiptSheet({ order }) {
               <tr key={i}>
                 <td>{line.name}</td>
                 <td>{faNum(line.qty)}</td>
-                <td>{faNum(line.lineTotal.toLocaleString("en-US"))}</td>
+                <td>{faNum(line.lineTotal)}</td>
               </tr>
             ))}
           </tbody>
@@ -887,9 +894,18 @@ export default function AdminPanel({ onExitAdmin }) {
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState({});
-  const [newPin, setNewPin] = useState("");
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsBusy, setSettingsBusy] = useState(false);
+
+  // PIN management
+  const [mustChangePin, setMustChangePin] = useState(false);
+  const [pinForm, setPinForm] = useState({ currentPin: "", newPin: "" });
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMsg, setPinMsg] = useState("");
+  const [setupPin, setSetupPin] = useState("");
+  const [setupPin2, setSetupPin2] = useState("");
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupError, setSetupError] = useState("");
 
   const alertRef = useRef(alertAudioEnabled);
   alertRef.current = alertAudioEnabled;
@@ -899,8 +915,12 @@ export default function AdminPanel({ onExitAdmin }) {
     adminMeApi()
       .then((res) => {
         setAuthenticated(Boolean(res.authenticated));
+        setMustChangePin(Boolean(res.mustChangePin));
       })
-      .catch(() => setAuthenticated(false))
+      .catch(() => {
+        setAuthenticated(false);
+        setMustChangePin(false);
+      })
       .finally(() => setAuthChecked(true));
   }, []);
 
@@ -920,12 +940,12 @@ export default function AdminPanel({ onExitAdmin }) {
 
   const handleAdminError = useCallback((err) => {
     if (err?.status === 401) {
-      try {
-        localStorage.removeItem("bg-admin-token");
-      } catch {
-        /* ignore */
-      }
       setAuthenticated(false);
+      setMustChangePin(false);
+      return;
+    }
+    if (err?.status === 403 && err.code === "PIN_CHANGE_REQUIRED") {
+      setMustChangePin(true);
       return;
     }
     setAdminError(err?.message || "خطا در ارتباط با سرور");
@@ -952,18 +972,14 @@ export default function AdminPanel({ onExitAdmin }) {
 
   // Load data & open SSE live stream when authenticated
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || mustChangePin) {
+      setSseConnected(false);
+      return;
+    }
     loadOrders();
     loadStats();
 
-    let sseUrl = "/api/admin/events";
-    try {
-      const tk = localStorage.getItem("bg-admin-token");
-      if (tk) sseUrl += `?token=${encodeURIComponent(tk)}`;
-    } catch {
-      /* ignore */
-    }
-    const evtSource = new EventSource(sseUrl, { withCredentials: true });
+    const evtSource = new EventSource("/api/admin/events", { withCredentials: true });
 
     evtSource.onopen = () => setSseConnected(true);
     evtSource.addEventListener("hello", () => setSseConnected(true));
@@ -1002,7 +1018,7 @@ export default function AdminPanel({ onExitAdmin }) {
       evtSource.close();
       setSseConnected(false);
     };
-  }, [authenticated, loadOrders, loadStats, playSound, refreshBootstrap]);
+  }, [authenticated, mustChangePin, loadOrders, loadStats, playSound, refreshBootstrap]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -1010,14 +1026,8 @@ export default function AdminPanel({ onExitAdmin }) {
     setLoginError("");
     try {
       const res = await adminLoginApi(pin);
-      if (res?.token) {
-        try {
-          localStorage.setItem("bg-admin-token", res.token);
-        } catch {
-          /* ignore */
-        }
-      }
       setAuthenticated(true);
+      setMustChangePin(Boolean(res?.mustChangePin));
       setPin("");
       playSound("pop");
     } catch (err) {
@@ -1029,12 +1039,14 @@ export default function AdminPanel({ onExitAdmin }) {
 
   const handleLogout = async () => {
     try {
-      localStorage.removeItem("bg-admin-token");
+      await adminLogoutApi();
     } catch {
       /* ignore */
     }
-    await adminLogoutApi();
     setAuthenticated(false);
+    setMustChangePin(false);
+    setPinForm({ currentPin: "", newPin: "" });
+    setPinMsg("");
   };
 
   const patchOrder = async (id, payload) => {
@@ -1089,13 +1101,23 @@ export default function AdminPanel({ onExitAdmin }) {
 
   const handleSaveItemPrice = async (item) => {
     const draft = priceDrafts[item.id] || {};
-    const price = draft.price !== undefined ? Number(normalizeDigits(draft.price)) : item.price;
-    const doublePrice =
-      item.doublePrice != null
-        ? draft.doublePrice !== undefined
-          ? Number(normalizeDigits(draft.doublePrice))
-          : item.doublePrice
-        : undefined;
+    const price = draft.price !== undefined ? digitsToNumber(draft.price) : item.price;
+    if (!price || price <= 0) {
+      handleAdminError(Object.assign(new Error("قیمت وارد‌شده معتبر نیست."), { status: 400 }));
+      return;
+    }
+
+    let doublePrice;
+    if (item.doublePrice != null) {
+      doublePrice =
+        draft.doublePrice !== undefined ? digitsToNumber(draft.doublePrice) : item.doublePrice;
+      if (draft.doublePrice !== undefined && (!doublePrice || doublePrice <= 0)) {
+        handleAdminError(
+          Object.assign(new Error("قیمت دبل وارد‌شده معتبر نیست."), { status: 400 })
+        );
+        return;
+      }
+    }
 
     try {
       await adminUpdateMenuApi({
@@ -1143,21 +1165,12 @@ export default function AdminPanel({ onExitAdmin }) {
     setSettingsBusy(true);
     setSettingsMsg("");
     try {
-      const res = await adminUpdateSettingsApi({
+      await adminUpdateSettingsApi({
         ...settingsForm,
-        deliveryFee: Number(normalizeDigits(String(settingsForm.deliveryFee))) || 0,
-        freeDeliveryThreshold: Number(normalizeDigits(String(settingsForm.freeDeliveryThreshold))) || 0,
-        estimatedPrepMinutes: Number(normalizeDigits(String(settingsForm.estimatedPrepMinutes))) || 25,
-        ...(newPin.trim() ? { newPin: normalizeDigits(newPin).trim() } : {}),
+        deliveryFee: digitsToNumber(settingsForm.deliveryFee),
+        freeDeliveryThreshold: digitsToNumber(settingsForm.freeDeliveryThreshold),
+        estimatedPrepMinutes: digitsToNumber(settingsForm.estimatedPrepMinutes) || 25,
       });
-      if (res?.token) {
-        try {
-          localStorage.setItem("bg-admin-token", res.token);
-        } catch {
-          /* ignore */
-        }
-      }
-      setNewPin("");
       await refreshBootstrap();
       playSound("pop");
       setSettingsMsg("تنظیمات با موفقیت ذخیره شد ✓");
@@ -1165,6 +1178,62 @@ export default function AdminPanel({ onExitAdmin }) {
       setSettingsMsg(err.message);
     } finally {
       setSettingsBusy(false);
+    }
+  };
+
+  const handleChangePin = async () => {
+    setPinMsg("");
+    if (!pinForm.currentPin.trim() || !pinForm.newPin.trim()) {
+      setPinMsg("رمز فعلی و رمز جدید را وارد کنید.");
+      return;
+    }
+    setPinBusy(true);
+    try {
+      await adminChangePinApi({
+        currentPin: pinForm.currentPin,
+        newPin: pinForm.newPin,
+      });
+      setPinForm({ currentPin: "", newPin: "" });
+      playSound("bellForce");
+      setPinMsg("رمز عبور تغییر کرد ✓");
+      setTimeout(() => setPinMsg(""), 4000);
+    } catch (err) {
+      if (err?.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setPinMsg(err.message || "خطا در تغییر رمز");
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleSetInitialPin = async (e) => {
+    e.preventDefault();
+    setSetupError("");
+    if (setupPin.trim().length < 4) {
+      setSetupError("رمز جدید باید حداقل ۴ کاراکتر باشد.");
+      return;
+    }
+    if (setupPin !== setupPin2) {
+      setSetupError("تکرار رمز با رمز جدید یکسان نیست.");
+      return;
+    }
+    setSetupBusy(true);
+    try {
+      await adminChangePinApi({ newPin: setupPin });
+      setMustChangePin(false);
+      setSetupPin("");
+      setSetupPin2("");
+      playSound("bellForce");
+    } catch (err) {
+      if (err?.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setSetupError(err.message || "خطا در تعیین رمز");
+    } finally {
+      setSetupBusy(false);
     }
   };
 
@@ -1250,6 +1319,65 @@ export default function AdminPanel({ onExitAdmin }) {
           >
             <Home size={14} />
             بازگشت به منوی سایت
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ==================== FORCED PIN SETUP ==================== */
+  if (mustChangePin) {
+    return (
+      <div className="min-h-screen bg-app flex items-center justify-center p-4">
+        <div className="pop-card w-full max-w-sm p-6 sm:p-8 space-y-5 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/40 mx-auto flex items-center justify-center">
+            <Lock size={28} className="text-amber-400" />
+          </div>
+          <div>
+            <h1 className="text-lg font-black t-ink">یک رمز عبور جدید بسازید</h1>
+            <p className="text-xs t-soft mt-2 leading-6">
+              رمز فعلی موقت است و فقط برای ورود اولیه کار می‌کند. برای ادامه، رمز جدیدی با حداقل ۴
+              کاراکتر و نه ترکیب‌های ساده مثل ۱۲۳۴ انتخاب کنید.
+            </p>
+          </div>
+
+          <form onSubmit={handleSetInitialPin} className="space-y-3">
+            <input
+              type="password"
+              dir="ltr"
+              autoFocus
+              value={setupPin}
+              onChange={(e) => setSetupPin(e.target.value)}
+              placeholder="رمز جدید"
+              className="w-full rounded-2xl brd bg-[var(--bg-2)] px-4 py-3 text-center font-black text-base tracking-widest text-[var(--ink)] outline-none focus:border-[var(--red)]"
+            />
+            <input
+              type="password"
+              dir="ltr"
+              value={setupPin2}
+              onChange={(e) => setSetupPin2(e.target.value)}
+              placeholder="تکرار رمز جدید"
+              className="w-full rounded-2xl brd bg-[var(--bg-2)] px-4 py-3 text-center font-black text-base tracking-widest text-[var(--ink)] outline-none focus:border-[var(--red)]"
+            />
+            {setupError && (
+              <p className="text-xs font-bold text-red-400 text-center">{setupError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={setupBusy || !setupPin || !setupPin2}
+              className="btn-primary w-full rounded-2xl py-3 font-black text-sm"
+            >
+              {setupBusy ? "در حال ذخیره..." : "ذخیره رمز و ورود"}
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="text-xs font-bold text-[var(--ink-soft)] hover:text-[var(--ink)] inline-flex items-center gap-1"
+          >
+            <LogOut size={14} />
+            خروج
           </button>
         </div>
       </div>
@@ -2034,6 +2162,13 @@ export default function AdminPanel({ onExitAdmin }) {
               </div>
             )}
 
+            {!String(settingsForm.cardNumber || "").trim() && (
+              <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 px-4 py-2.5 text-xs font-black text-amber-400 leading-6">
+                پرداخت کارت‌به‌کارت غیرفعال است تا شماره کارت را وارد کنید؛ تا آن زمان مشتری‌ها فقط
+                می‌توانند «پرداخت در محل» را انتخاب کنند.
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-black t-ink mb-1">شماره کارت بانکی</label>
@@ -2043,7 +2178,7 @@ export default function AdminPanel({ onExitAdmin }) {
                   onChange={(e) =>
                     setSettingsForm((s) => ({ ...s, cardNumber: e.target.value }))
                   }
-                  placeholder="6037-9900-0000-0000"
+                  placeholder="6037-XXXX-XXXX-XXXX"
                   className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
                 />
               </div>
@@ -2163,18 +2298,45 @@ export default function AdminPanel({ onExitAdmin }) {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[var(--line)]">
-              <label className="block text-xs font-black t-ink mb-1">
-                تغییر رمز عبور ادمین (اختیاری — حداقل ۴ کاراکتر)
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                value={newPin}
-                onChange={(e) => setNewPin(e.target.value)}
-                placeholder="در صورت نیاز به تغییر رمز جدید بنویسید..."
-                className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
-              />
+            <div className="pt-3 border-t border-[var(--line)] space-y-2.5">
+              <label className="block text-xs font-black t-ink mb-1">تغییر رمز عبور ادمین</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={pinForm.currentPin}
+                  onChange={(e) =>
+                    setPinForm((p) => ({ ...p, currentPin: e.target.value }))
+                  }
+                  placeholder="رمز فعلی"
+                  className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
+                />
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={pinForm.newPin}
+                  onChange={(e) => setPinForm((p) => ({ ...p, newPin: e.target.value }))}
+                  placeholder="رمز جدید (حداقل ۴ کاراکتر)"
+                  className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
+                />
+              </div>
+              {pinMsg && (
+                <p
+                  className={`text-[11px] font-bold ${
+                    pinMsg.includes("✓") ? "text-emerald-400" : "text-red-400"
+                  }`}
+                >
+                  {pinMsg}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={pinBusy || !pinForm.currentPin || !pinForm.newPin}
+                onClick={handleChangePin}
+                className="chip rounded-xl px-3.5 py-2 text-xs font-black"
+              >
+                {pinBusy ? "در حال ذخیره..." : "تغییر رمز عبور"}
+              </button>
             </div>
 
             <button
