@@ -8,11 +8,11 @@ export default function Footer() {
         {/* logo */}
         <div className="flex items-center gap-3">
           <span className="w-12 h-12 rounded-full overflow-hidden">
-            <img src="/logo.png" alt="برگر گایز" className="w-full h-full object-cover" />
+            <img src="/logo.png" alt="طهرونی برگر" className="w-full h-full object-cover" />
           </span>
           <div>
             <p className="font-black t-ink text-base leading-tight">
-              برگر <span className="t-red">گایز</span>
+              طهرونی <span className="t-red">برگر</span>
             </p>
             <p className="text-[10px] t-soft">A TASTE OUT OF MATRIX</p>
           </div>
@@ -20,24 +20,28 @@ export default function Footer() {
 
         {/* links */}
         <div className="flex items-center gap-3">
+          {BRAND.phone && (
+            <a
+              href={`tel:${BRAND.phone}`}
+              className="chip rounded-full w-11 h-11 flex items-center justify-center"
+              aria-label="تماس"
+            >
+              <Phone size={19} />
+            </a>
+          )}
+          {BRAND.instagram && (
+            <a
+              href={`https://instagram.com/${BRAND.instagram}`}
+              target="_blank"
+              rel="noreferrer"
+              className="chip rounded-full w-11 h-11 flex items-center justify-center"
+              aria-label="اینستاگرام"
+            >
+              <Instagram size={19} />
+            </a>
+          )}
           <a
-            href={`tel:${BRAND.phone}`}
-            className="chip rounded-full w-11 h-11 flex items-center justify-center"
-            aria-label="تماس"
-          >
-            <Phone size={19} />
-          </a>
-          <a
-            href="https://instagram.com/burgerguys.ir"
-            target="_blank"
-            rel="noreferrer"
-            className="chip rounded-full w-11 h-11 flex items-center justify-center"
-            aria-label="اینستاگرام"
-          >
-            <Instagram size={19} />
-          </a>
-          <a
-            href="https://balad.ir/search?query=برگر گایز اردبیل"
+            href="https://balad.ir/search?query=طهرونی برگر اردبیل"
             target="_blank"
             rel="noreferrer"
             className="chip rounded-full w-11 h-11 flex items-center justify-center"
@@ -49,7 +53,7 @@ export default function Footer() {
       </div>
 
       <p className="text-center text-xs t-soft mt-8 font-bold">
-        © {faNum(1404)} برگر گایز اردبیل — ساخته‌شده با 🍔 و عشق
+        © {faNum(1404)} طهرونی برگر اردبیل — ساخته‌شده با 🍔 و عشق
       </p>
     </footer>
   );

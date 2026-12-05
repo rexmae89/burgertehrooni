@@ -93,7 +93,7 @@ function writeInitialPinFile(pin) {
     const file = path.join(DATA_DIR, "INITIAL_ADMIN_PIN.txt");
     fs.writeFileSync(
       file,
-      `رمز موقت پنل مدیریت برگر گایز: ${pin}\n\n` +
+      `رمز موقت پنل مدیریت طهرونی برگر: ${pin}\n\n` +
         "پس از اولین ورود، سایت از شما می‌خواهد رمز جدید تعیین کنید.\n" +
         "این فایل را بعد از تعیین رمز جدید پاک کنید.\n",
       "utf8"
@@ -277,10 +277,10 @@ export function createOrderCode(db) {
     for (let i = 0; i < 6; i++) {
       code += ORDER_CODE_ALPHABET[crypto.randomInt(ORDER_CODE_ALPHABET.length)];
     }
-    const candidate = `BG-${code}`;
+    const candidate = `TB-${code}`;
     if (!db.orders.some((o) => o.orderCode === candidate)) return candidate;
   }
-  return `BG-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+  return `TB-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
 }
 
 export function isBaseMenuItem(id) {

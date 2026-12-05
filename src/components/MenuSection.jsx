@@ -16,7 +16,7 @@ export default function MenuSection({ onOpenItem }) {
               چی <span className="hl hl-ink">هوس</span> کردی؟
             </>
           }
-          sub="منوی کامل گایز — هر برگر با فرایز و سس گایز سرو می‌شه"
+          sub="منوی کامل طهرونی برگر — هر برگر با فرایز و سس گایز سرو می‌شه"
         />
 
         {/* search */}

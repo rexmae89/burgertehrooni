@@ -1,5 +1,5 @@
 /* ============================================================
-   BURGER GUYS — Menu Data (Persian)
+   TEHROONI BURGER — Menu Data (Persian)
    منوی کامل بر اساس کاتالوگ رسمی برگ شاپ گایز
    ============================================================ */
 
@@ -277,11 +277,11 @@ export const FOOD_ART_PRESETS = [
 ];
 
 export const BRAND = {
-  phone: "09145953221",
-  phoneDisplay: "۰۹۱۴-۵۹۵-۳۲۲۱",
-  phoneIntl: "989145953221",
-  instagram: "burgerguys.ir",
-  address: "اردبیل، خیابان شهید سید فاطمی، ۱۰۰ متر بالاتر از شوراسنتر، برگر گایز",
+  phone: "04533727053",
+  phoneDisplay: "۰۴۵-۳۳۷۲۷۰۵۳",
+  phoneIntl: "984533727053",
+  instagram: "tehrooni_burger",
+  address: "شعبه اول: شهرک آزادی، خیابان آذربایجان — شعبه دوم (اکسپرس): نبش میدان حر، اردبیل",
   hours: { open: 12, close: 24 },
 };
 

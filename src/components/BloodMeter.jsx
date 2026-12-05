@@ -42,7 +42,7 @@ export default function BloodMeter() {
     <section id="blood" className="py-14 px-4">
       <div className="max-w-4xl mx-auto">
         <SectionTitle
-          kicker="برگرسنج گایز"
+          kicker="برگرسنج طهرونی"
           title={
             <>
               امروز <span className="hl hl-ink">برگر خونت</span> چقدر پایینه؟
@@ -113,7 +113,7 @@ export default function BloodMeter() {
                     <ItemArt item={rec} size={72} />
                   </div>
                   <div className="flex-1">
-                    <span className="text-xs font-bold t-red mb-1 block">دکتر گایز تجویز می‌کنه:</span>
+                    <span className="text-xs font-bold t-red mb-1 block">دکتر طهرونی تجویز می‌کنه:</span>
                     <span className="font-black font-menu t-ink text-lg">{rec.name}</span>
                     <span className="mr-2 text-sm font-black font-menu t-red">{priceLabel(rec.price)}</span>
                     <p className="text-sm t-soft mt-1 leading-6">{tier.copy}</p>

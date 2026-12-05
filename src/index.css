@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ============================================================
-   BURGER GUYS — Design Tokens
+   TEHROONI BURGER — Design Tokens
    Theme 1: Retro Street Pop (light) | Theme 2: Matrix (dark)
    ============================================================ */
 
@@ -237,7 +237,7 @@ body {
   position: relative;
   isolation: isolate;
   width: min(100%, 430px);
-  aspect-ratio: 1084 / 1451;
+  aspect-ratio: 1 / 1;
   margin-inline: auto;
   margin-top: 0.5rem;
   animation: hero-burger-float 6.5s ease-in-out infinite;
@@ -377,8 +377,8 @@ body {
   background-position: 140% 0;
   mix-blend-mode: screen;
   opacity: 0.7;
-  -webkit-mask-image: url("/hero-burger.webp");
-  mask-image: url("/hero-burger.webp");
+  -webkit-mask-image: url("/hero-burger.png");
+  mask-image: url("/hero-burger.png");
   -webkit-mask-position: center;
   mask-position: center;
   -webkit-mask-repeat: no-repeat;

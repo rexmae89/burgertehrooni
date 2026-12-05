@@ -264,7 +264,7 @@ function findOrderByCode(codeParam) {
     .replace(/^#+/, "")
     .trim()
     .toUpperCase();
-  const target = norm.startsWith("BG-") ? norm : `BG-${norm}`;
+  const target = norm.startsWith("TB-") ? norm : `TB-${norm}`;
   return db.orders.find((o) => o.orderCode === target || o.id === codeParam);
 }
 
@@ -468,7 +468,7 @@ export async function handleApiRequest(req, res) {
         orderType,
         tableNumber: orderType === "dine_in" ? tableNumber : "",
         pickupTime: orderType === "pickup" ? pickupTime : "",
-        customerName: customerName || (orderType === "dine_in" ? `میز ${tableNumber}` : "مشتری گایز"),
+        customerName: customerName || (orderType === "dine_in" ? `میز ${tableNumber}` : "مشتری طهرونی"),
         customerPhone,
         address: orderType === "delivery" ? address : "",
         notes,

@@ -24,13 +24,13 @@ export default function StorySection() {
     <section id="story" className="py-14 px-4">
       <div className="max-w-5xl mx-auto">
         <SectionTitle
-          kicker="داستان گایز"
+          kicker="داستان طهرونی برگر"
           title={
             <>
               برگر ما <span className="hl hl-ink">قصه‌ساز</span> نیست، طعمه
             </>
           }
-          sub="اردبیل، خیابان شهید سید فاطمی — هر روز ۱۲ تا ۲۴"
+          sub="شعبه اول: شهرک آزادی، خیابان آذربایجان — شعبه دوم (اکسپرس): نبش میدان حر — هر روز ۱۲ تا ۲۴"
         />
 
         <div className="grid sm:grid-cols-3 gap-5">

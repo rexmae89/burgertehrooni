@@ -42,7 +42,7 @@ import {
 } from "../utils/ordersApi.js";
 
 function buildOrderText(lines, total, table) {
-  let text = "🍔 سفارش — برگر گایز\n";
+  let text = "🍔 سفارش — طهرونی برگر\n";
   if (table) text += `میز شماره ${faNum(table)}\n`;
   text += "\n";
   lines.forEach((l, i) => {
@@ -526,9 +526,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     setLookupError("");
     setLookupResult(null);
     try {
-      const normalizedCode = clean.toUpperCase().startsWith("BG-")
+      const normalizedCode = clean.toUpperCase().startsWith("TB-")
         ? clean.toUpperCase()
-        : `BG-${clean.toUpperCase()}`;
+        : `TB-${clean.toUpperCase()}`;
       const saved = trackedTokens.find(
         (t) => t.orderCode.toUpperCase() === normalizedCode
       );
@@ -557,7 +557,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
           <div className="flex items-center justify-between">
             <h3 className="font-black text-base sm:text-lg t-ink flex items-center gap-2">
               <ShoppingBag size={20} className="t-red" />
-              <span>سفارش آنلاین برگر گایز</span>
+              <span>سفارش آنلاین طهرونی برگر</span>
             </h3>
             <button
               onClick={onClose}
@@ -620,7 +620,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 <span className="text-5xl block mb-3">🛒</span>
                 <p className="font-black t-ink text-base">سینیت خالیه!</p>
                 <p className="t-soft text-sm mt-1">
-                  از منوی داغ گایز برگر یا فرایز انتخاب کن تا سفارشت رو ثبت کنیم.
+                  از منوی داغ طهرونی برگر یا فرایز انتخاب کن تا سفارشت رو ثبت کنیم.
                 </p>
                 {trackedOrders.length > 0 && (
                   <button
@@ -1304,7 +1304,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 <input
                   value={lookupCode}
                   onChange={(e) => setLookupCode(e.target.value)}
-                  placeholder="کد پیگیری (مثلاً BG-1001 یا 1001)"
+                  placeholder="کد پیگیری (مثلاً TB-1001 یا 1001)"
                   className="w-full rounded-xl brd bg-[var(--bg-2)] pr-9 pl-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
                 />
               </div>

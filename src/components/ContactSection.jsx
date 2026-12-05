@@ -22,7 +22,7 @@ export default function ContactSection() {
           kicker={isOpen ? "اکنون آماده پذیرایی" : "فعلاً بسته‌ایم"}
           title={
             <>
-              گایز کجاست؟ <span className="hl hl-ink">بیا پیشمون!</span>
+              طهرونی برگر کجاست؟ <span className="hl hl-ink">بیا پیشمون!</span>
             </>
           }
         />
@@ -44,29 +44,33 @@ export default function ContactSection() {
 
           {/* actions */}
           <div className="flex flex-wrap justify-center gap-3">
-            <a
-              href={`tel:${BRAND.phone}`}
-              className="btn-primary rounded-2xl px-6 py-3.5 font-extrabold flex items-center gap-2"
-              dir="ltr"
-            >
-              <Phone size={18} />
-              {BRAND.phoneDisplay}
-            </a>
+            {BRAND.phone && (
+              <a
+                href={`tel:${BRAND.phone}`}
+                className="btn-primary rounded-2xl px-6 py-3.5 font-extrabold flex items-center gap-2"
+                dir="ltr"
+              >
+                <Phone size={18} />
+                {BRAND.phoneDisplay}
+              </a>
+            )}
 
-            <a
-              href="https://instagram.com/burgerguys.ir"
-              target="_blank"
-              rel="noreferrer"
-              className="btn-ghost rounded-2xl px-6 py-3.5 font-extrabold flex items-center gap-2"
-            >
-              <Instagram size={18} />
-              burgerguys.ir
-            </a>
+            {BRAND.instagram && (
+              <a
+                href={`https://instagram.com/${BRAND.instagram}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-ghost rounded-2xl px-6 py-3.5 font-extrabold flex items-center gap-2"
+              >
+                <Instagram size={18} />
+                {BRAND.instagram}
+              </a>
+            )}
 
             {/* map links */}
             <div className="flex gap-2 w-full sm:w-auto justify-center mt-1 sm:mt-0">
               <a
-                href="https://balad.ir/search?query=برگر گایز اردبیل"
+                href="https://balad.ir/search?query=طهرونی برگر اردبیل"
                 target="_blank"
                 rel="noreferrer"
                 className="chip rounded-2xl px-5 py-3.5 font-extrabold flex items-center gap-2 text-sm"
@@ -75,7 +79,7 @@ export default function ContactSection() {
                 مسیریابی بلد
               </a>
               <a
-                href="https://neshan.org/maps/search/برگر+گایز+اردبیل"
+                href="https://neshan.org/maps/search/طهرونی+برگر+اردبیل"
                 target="_blank"
                 rel="noreferrer"
                 className="chip rounded-2xl px-5 py-3.5 font-extrabold flex items-center gap-2 text-sm"

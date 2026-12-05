@@ -63,5 +63,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Burger Guys server listening on http://0.0.0.0:${PORT}`);
+  console.log(`Tehrooni Burger server listening on http://0.0.0.0:${PORT}`);
 });

@@ -52,10 +52,10 @@ export default function Navbar({ onOpenTray }) {
         {/* logo */}
         <a href="#top" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden sticker-shadow shrink-0">
-            <img src="/logo.png" alt="برگر گایز" className="w-full h-full object-cover" />
+            <img src="/logo.png" alt="طهرونی برگر" className="w-full h-full object-cover" />
           </span>
           <span className="font-black text-base sm:text-lg t-ink leading-none">
-            برگر <span className="t-red">گایز</span>
+            طهرونی <span className="t-red">برگر</span>
             <span className="block text-[9px] sm:text-[10px] font-medium t-soft tracking-wide">
               A TASTE OUT OF MATRIX
             </span>
@@ -80,13 +80,15 @@ export default function Navbar({ onOpenTray }) {
             )}
           </button>
 
-          <a
-            href={`tel:${BRAND.phone}`}
-            className="chip rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden sm:flex items-center justify-center"
-            aria-label="تماس تلفنی"
-          >
-            <Phone size={17} />
-          </a>
+          {BRAND.phone && (
+            <a
+              href={`tel:${BRAND.phone}`}
+              className="chip rounded-full w-9 h-9 sm:w-10 sm:h-10 hidden sm:flex items-center justify-center"
+              aria-label="تماس تلفنی"
+            >
+              <Phone size={17} />
+            </a>
+          )}
 
           <button
             onClick={toggleSound}

@@ -60,7 +60,7 @@ export default function Hero() {
             </h1>
 
             <p className="mt-2.5 t-soft text-xs sm:text-sm sm:leading-7 max-w-md mx-auto md:mx-0">
-              برگر گایز اردبیل — بیف ۱۵۰ گرمی دست‌ساز روی آتش، نان بریوش تازه و سس مخصوص. هر روز ۱۲ تا ۲۴ منتظرتونیم!
+              طهرونی برگر اردبیل — بیف ۱۵۰ گرمی دست‌ساز روی آتش، نان بریوش تازه و سس مخصوص. هر روز ۱۲ تا ۲۴ منتظرتونیم!
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center md:justify-start gap-2.5">
@@ -104,11 +104,11 @@ export default function Hero() {
             <div className="hero-burger-wrap">
               <span className="hero-burger-glow" aria-hidden="true" />
               <img
-                src="/hero-burger.webp"
-                alt="برگر امضادار برگر گایز"
+                src="/hero-burger.png"
+                alt="برگر امضادار طهرونی برگر"
                 className="hero-burger-image"
-                width="1084"
-                height="1451"
+                width="1254"
+                height="1254"
                 draggable={false}
               />
               <span className="hero-burger-shine" />

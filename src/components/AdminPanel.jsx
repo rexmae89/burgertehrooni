@@ -81,7 +81,7 @@ function PrintReceiptSheet({ order }) {
     <div id="print-receipt-area" dir="rtl">
       <div className="receipt-sheet">
         <div className="receipt-center">
-          <div className="receipt-brand">BURGER GUYS • برگر گایز</div>
+          <div className="receipt-brand">TEHROONI BURGER • طهرونی برگر</div>
           <div className="receipt-sub">{BRAND.address}</div>
           <div className="receipt-sub">تلفن: {BRAND.phoneDisplay}</div>
         </div>
@@ -1283,7 +1283,7 @@ export default function AdminPanel({ onExitAdmin }) {
             <Lock size={28} className="t-red" />
           </div>
           <div>
-            <h1 className="font-black text-xl t-ink">پنل مدیریت برگر گایز</h1>
+            <h1 className="font-black text-xl t-ink">پنل مدیریت طهرونی برگر</h1>
             <p className="text-xs t-soft font-bold mt-1">
               برای مشاهده سفارش‌های زنده و تایید فیش‌ها رمز عبور ادمین را وارد کنید.
             </p>
@@ -1393,10 +1393,10 @@ export default function AdminPanel({ onExitAdmin }) {
       <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--bg)]/92 backdrop-blur-md no-print">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="برگر گایز" className="w-10 h-10 rounded-full object-cover" />
+            <img src="/logo.png" alt="طهرونی برگر" className="w-10 h-10 rounded-full object-cover" />
             <div>
               <h1 className="font-black text-base sm:text-lg t-ink leading-tight">
-                پنل مدیریت <span className="t-red">برگر گایز</span>
+                پنل مدیریت <span className="t-red">طهرونی برگر</span>
               </h1>
               <div className="flex items-center gap-1.5 text-[11px] font-bold">
                 <span
