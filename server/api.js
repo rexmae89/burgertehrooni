@@ -9,10 +9,13 @@ import {
   verifyAdminToken,
   setAdminPin,
   createOrderCode,
+  resolveBranch,
+  resolveAddon,
   isBaseMenuItem,
   resolveMenuItem,
   saveReceiptDataUrl,
   saveFoodImageDataUrl,
+  cleanupOrderReceipt,
   cleanupUnusedFoodUpload,
   sanitizeOrderForCustomer,
   normalizeDigits,
@@ -29,6 +32,8 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "SAMEORIGIN",
 };
+
+const VALID_CATEGORIES = ["burgers", "salads", "drinks"];
 
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
@@ -59,11 +64,9 @@ function parseCookies(req) {
   return out;
 }
 
-/* Admin sessions live only in an HttpOnly cookie: no token in the
-   URL, no token in localStorage. */
 function getAuthToken(req) {
   const cookies = parseCookies(req);
-  return cookies.bg_admin_token || null;
+  return cookies.tb_admin_token || cookies.bg_admin_token || null;
 }
 
 function isAdminAuthenticated(req) {
@@ -80,7 +83,7 @@ function isSecureRequest(req) {
 
 function adminCookieHeader(req, token, maxAgeSeconds) {
   const parts = [
-    `bg_admin_token=${encodeURIComponent(token || "")}`,
+    `tb_admin_token=${encodeURIComponent(token || "")}`,
     "HttpOnly",
     "Path=/",
     "SameSite=Lax",
@@ -90,7 +93,6 @@ function adminCookieHeader(req, token, maxAgeSeconds) {
   return parts.join("; ");
 }
 
-/* Reject cross-site state changes that would ride on the admin cookie. */
 function isSameOriginRequest(req) {
   const site = String(req.headers["sec-fetch-site"] || "").toLowerCase();
   if (site && site !== "same-origin" && site !== "none") return false;
@@ -203,7 +205,7 @@ function sanitizeFoodImageUrl(url) {
 }
 
 function sanitizeArt(art, fallbackKind = "burger") {
-  const validKinds = ["burger", "fries", "shake", "drink", "chicken", "sandwich", "sauce"];
+  const validKinds = ["burger", "salad", "fries", "shake", "drink", "chicken", "sandwich", "sauce"];
   if (!art || typeof art !== "object") return { kind: fallbackKind };
   const kind = validKinds.includes(art.kind) ? art.kind : fallbackKind;
   const out = { kind };
@@ -218,6 +220,9 @@ function sanitizeArt(art, fallbackKind = "burger") {
   if (art.patty === "chicken") out.patty = "chicken";
   if (typeof art.flavor === "string" && ["vanilla", "choco", "strawberry"].includes(art.flavor)) {
     out.flavor = art.flavor;
+  }
+  if (typeof art.variant === "string" && ["cola", "sprite", "doogh", "water"].includes(art.variant)) {
+    out.variant = art.variant;
   }
   return out;
 }
@@ -234,22 +239,26 @@ function sanitizeBadge(badge) {
 function sanitizeIngredients(ingredients) {
   if (!Array.isArray(ingredients)) return undefined;
   return ingredients
-    .map((s) => String(s || "").trim().slice(0, 50))
+    .map((s) => String(s || "").trim().slice(0, 60))
     .filter(Boolean)
     .slice(0, 12);
 }
 
 function sanitizeMoods(moods) {
   if (!Array.isArray(moods)) return undefined;
-  const valid = ["signature", "spicy", "cheese", "smoky", "bacon", "mushroom", "classic"];
+  const valid = ["signature", "steak", "spicy", "cheese", "smoky", "bacon", "mushroom", "chicken", "classic"];
   const filtered = moods.filter((m) => valid.includes(m));
   return filtered.length > 0 ? filtered : ["classic"];
 }
 
 function categoryDefaultKind(category) {
-  if (category === "fries") return "fries";
-  if (category === "shakes") return "shake";
+  if (category === "salads") return "salad";
+  if (category === "drinks") return "drink";
   return "burger";
+}
+
+function isValidIranPhone(phone) {
+  return /^09\d{9}$/.test(phone) || /^0\d{9,10}$/.test(phone);
 }
 
 function findOrderByCode(codeParam) {
@@ -258,7 +267,7 @@ function findOrderByCode(codeParam) {
   try {
     raw = decodeURIComponent(raw);
   } catch {
-    /* keep the raw value when the escape sequence is malformed */
+    /* keep raw */
   }
   const norm = normalizeDigits(raw)
     .replace(/^#+/, "")
@@ -273,15 +282,11 @@ export async function handleApiRequest(req, res) {
   const pathname = urlObj.pathname;
   const method = (req.method || "GET").toUpperCase();
 
-  if (
-    !["GET", "HEAD", "OPTIONS"].includes(method) &&
-    !isSameOriginRequest(req)
-  ) {
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && !isSameOriginRequest(req)) {
     sendJson(res, 403, { error: "درخواست از منبع نامعتبر رد شد." });
     return true;
   }
 
-  // Food photos are public; payment receipts stay behind the admin session.
   if (method === "GET" && pathname.startsWith("/uploads/")) {
     const filename = path.basename(pathname);
     if (!/^(receipt|item)-[a-z0-9-]+\.(jpg|jpeg|png|webp)$/.test(filename)) {
@@ -298,12 +303,10 @@ export async function handleApiRequest(req, res) {
   if (!pathname.startsWith("/api/")) return false;
 
   try {
-    // Health
     if (method === "GET" && pathname === "/api/health") {
       return sendJson(res, 200, { ok: true, time: new Date().toISOString() }), true;
     }
 
-    // Bootstrap public menu overrides, custom items & settings
     if (method === "GET" && pathname === "/api/bootstrap") {
       const db = getDb();
       return (
@@ -311,6 +314,7 @@ export async function handleApiRequest(req, res) {
           settings: publicSettings(db.settings),
           menuOverrides: db.menuOverrides || {},
           customItems: db.customItems || [],
+          addons: db.addons || [],
         }),
         true
       );
@@ -349,9 +353,10 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 400, { error: "نوع سفارش نامعتبر است." }), true;
       }
 
+      const branch = resolveBranch(body.branchId);
       const tableNumber = normalizeDigits(body.tableNumber || "").trim().slice(0, 12);
       const customerName = String(body.customerName || "").trim().slice(0, 60);
-      const customerPhone = normalizeDigits(body.customerPhone || "").replace(/\s+/g, "").slice(0, 20);
+      const customerPhone = normalizeDigits(body.customerPhone || "").replace(/[\s-]+/g, "").slice(0, 20);
       const address = String(body.address || "").trim().slice(0, 260);
       const pickupTime = String(body.pickupTime || "فوری (حدود ۲۵ دقیقه)").trim().slice(0, 40);
       const notes = String(body.notes || "").trim().slice(0, 300);
@@ -361,14 +366,14 @@ export async function handleApiRequest(req, res) {
       }
       if (orderType === "pickup") {
         if (!customerName) return sendJson(res, 400, { error: "لطفاً نام خود را وارد کنید." }), true;
-        if (!/^09\d{9}$/.test(customerPhone) && customerPhone.length < 8) {
-          return sendJson(res, 400, { error: "لطفاً شماره تماس معتبر وارد کنید." }), true;
+        if (!isValidIranPhone(customerPhone)) {
+          return sendJson(res, 400, { error: "لطفاً شماره تماس معتبر (مثلاً ۰۹۱۴...) وارد کنید." }), true;
         }
       }
       if (orderType === "delivery") {
         if (!customerName) return sendJson(res, 400, { error: "لطفاً نام تحویل‌گیرنده را وارد کنید." }), true;
-        if (!/^09\d{9}$/.test(customerPhone) && customerPhone.length < 8) {
-          return sendJson(res, 400, { error: "لطفاً شماره موبایل معتبر وارد کنید." }), true;
+        if (!isValidIranPhone(customerPhone)) {
+          return sendJson(res, 400, { error: "لطفاً شماره موبایل ۱۱ رقمی معتبر (مثلاً ۰۹۱۴...) وارد کنید." }), true;
         }
         if (address.length < 5) {
           return sendJson(res, 400, { error: "لطفاً آدرس دقیق ارسال در اردبیل را وارد کنید." }), true;
@@ -404,14 +409,30 @@ export async function handleApiRequest(req, res) {
             true
           );
         }
-        const lineTotal = item.price * qty;
+
+        const rawAddonIds = Array.isArray(line.addonIds) ? line.addonIds : [];
+        const uniqueAddonIds = [...new Set(rawAddonIds)].slice(0, 3);
+        const resolvedAddons = [];
+        let addonsPrice = 0;
+        for (const aid of uniqueAddonIds) {
+          const addon = resolveAddon(aid);
+          if (addon) {
+            resolvedAddons.push(addon);
+            addonsPrice += addon.price;
+          }
+        }
+
+        const unitPrice = item.price + addonsPrice;
+        const lineTotal = unitPrice * qty;
         subtotal += lineTotal;
         resolvedItems.push({
           id: item.id,
           baseId: item.baseId,
           name: item.name,
           qty,
-          unitPrice: item.price,
+          basePrice: item.price,
+          addons: resolvedAddons,
+          unitPrice,
           lineTotal,
           isDouble: item.isDouble,
         });
@@ -463,6 +484,8 @@ export async function handleApiRequest(req, res) {
         id: crypto.randomUUID(),
         orderCode,
         trackingToken,
+        branchId: branch.id,
+        branchName: branch.shortName,
         createdAt: now,
         updatedAt: now,
         orderType,
@@ -500,8 +523,7 @@ export async function handleApiRequest(req, res) {
       return sendJson(res, 201, { order, trackingToken }), true;
     }
 
-    // Track a single order: the code alone is not enough, the device's
-    // tracking token (or an admin session) is required as well.
+    // Track single order
     const orderGetMatch = pathname.match(/^\/api\/orders\/([^/]+)$/);
     if (method === "GET" && orderGetMatch) {
       const lookup = hit(`lookup:${clientIp(req)}`, LOOKUP_LIMIT);
@@ -522,7 +544,7 @@ export async function handleApiRequest(req, res) {
       if (!fullAccess) {
         sendJson(res, 403, {
           error:
-            "برای دیدن وضعیت این سفارش باید از همان دستگاهی که سفارش ثبت شده استفاده کنید. اگر دستگاه را عوض کرده‌اید، با پشتیبانی تماس بگیرید.",
+            "برای دیدن وضعیت این سفارش باید از همان دستگاهی که سفارش ثبت شده استفاده کنید. اگر دستگاه را عوض کرده‌اید، با شعبه تماس بگیرید.",
         });
         return true;
       }
@@ -530,7 +552,7 @@ export async function handleApiRequest(req, res) {
       return true;
     }
 
-    // Serve an order's receipt image to its owner (tracking token) or an admin.
+    // Serve order receipt
     const receiptViewMatch = pathname.match(/^\/api\/orders\/([^/]+)\/receipt$/);
     if (method === "GET" && receiptViewMatch) {
       const order = findOrderByCode(receiptViewMatch[1]);
@@ -557,7 +579,7 @@ export async function handleApiRequest(req, res) {
       return streamUploadFile(res, filename, "private, max-age=300");
     }
 
-    // Re-upload receipt for an order (e.g. if rejected)
+    // Re-upload receipt
     const receiptPostMatch = pathname.match(/^\/api\/orders\/([^/]+)\/receipt$/);
     if (method === "POST" && receiptPostMatch) {
       const order = findOrderByCode(receiptPostMatch[1]);
@@ -569,6 +591,7 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 403, { error: "دسترسی مجاز نیست." }), true;
       }
       const receiptRefCode = normalizeDigits(body.receiptRefCode || "").trim().slice(0, 32);
+      const prevReceipt = order.receiptImageUrl;
       const receiptImageUrl = body.receiptImageDataUrl
         ? saveReceiptDataUrl(body.receiptImageDataUrl)
         : order.receiptImageUrl;
@@ -578,7 +601,10 @@ export async function handleApiRequest(req, res) {
       }
 
       const now = new Date().toISOString();
-      if (receiptImageUrl) order.receiptImageUrl = receiptImageUrl;
+      if (receiptImageUrl) {
+        order.receiptImageUrl = receiptImageUrl;
+        if (prevReceipt && prevReceipt !== receiptImageUrl) cleanupOrderReceipt(prevReceipt);
+      }
       if (receiptRefCode) order.receiptRefCode = receiptRefCode;
       order.paymentStatus = "pending_verification";
       order.status = "awaiting_payment";
@@ -595,7 +621,7 @@ export async function handleApiRequest(req, res) {
       return sendJson(res, 200, { order }), true;
     }
 
-    // Admin sessions live in an HttpOnly cookie only.
+    // Admin login
     if (method === "POST" && pathname === "/api/admin/login") {
       const loginKey = `login:${clientIp(req)}`;
       const rate = hit(loginKey, LOGIN_LIMIT);
@@ -637,11 +663,14 @@ export async function handleApiRequest(req, res) {
 
     if (method === "GET" && pathname === "/api/admin/me") {
       const authenticated = isAdminAuthenticated(req);
-      sendJson(res, 200, { authenticated, mustChangePin: authenticated ? Boolean(getDb().mustChangePin) : false });
+      sendJson(res, 200, {
+        authenticated,
+        mustChangePin: authenticated ? Boolean(getDb().mustChangePin) : false,
+      });
       return true;
     }
 
-    // All remaining /api/admin/* endpoints require auth
+    // Authenticated admin endpoints
     if (pathname.startsWith("/api/admin/")) {
       if (!isAdminAuthenticated(req)) {
         sendJson(res, 401, { error: "لطفاً ابتدا وارد پنل مدیریت شوید." });
@@ -651,8 +680,6 @@ export async function handleApiRequest(req, res) {
       const adminDb = getDb();
       const isPinEndpoint = pathname === "/api/admin/pin";
 
-      // A fresh install (or one still on the old default password) must
-      // choose a real PIN before touching anything else.
       if (adminDb.mustChangePin && !isPinEndpoint) {
         sendJson(res, 403, {
           error: "برای ادامه باید رمز عبور ادمین را تغییر دهید.",
@@ -678,7 +705,6 @@ export async function handleApiRequest(req, res) {
         return true;
       }
 
-      // SSE stream
       if (method === "GET" && pathname === "/api/admin/events") {
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
@@ -698,12 +724,12 @@ export async function handleApiRequest(req, res) {
         return true;
       }
 
-      // List orders
       if (method === "GET" && pathname === "/api/admin/orders") {
         const db = getDb();
         let orders = db.orders;
         const statusFilter = urlObj.searchParams.get("status");
         const typeFilter = urlObj.searchParams.get("orderType");
+        const branchFilter = urlObj.searchParams.get("branchId");
         const q = normalizeDigits(urlObj.searchParams.get("q") || "").trim().toLowerCase();
 
         if (statusFilter && statusFilter !== "all") {
@@ -711,6 +737,9 @@ export async function handleApiRequest(req, res) {
         }
         if (typeFilter && typeFilter !== "all") {
           orders = orders.filter((o) => o.orderType === typeFilter);
+        }
+        if (branchFilter && branchFilter !== "all") {
+          orders = orders.filter((o) => (o.branchId || "central") === branchFilter);
         }
         if (q) {
           orders = orders.filter(
@@ -726,7 +755,6 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 200, { orders }), true;
       }
 
-      // Stats & analytics
       if (method === "GET" && pathname === "/api/admin/stats") {
         const db = getDb();
         const todayKey = tehranDateKey();
@@ -739,7 +767,10 @@ export async function handleApiRequest(req, res) {
         const totalRevenue = nonCancelled.reduce((s, o) => s + (o.total || 0), 0);
 
         const pendingReceipts = orders.filter(
-          (o) => o.paymentMethod === "card_to_card" && o.paymentStatus === "pending_verification" && o.status !== "cancelled"
+          (o) =>
+            o.paymentMethod === "card_to_card" &&
+            o.paymentStatus === "pending_verification" &&
+            o.status !== "cancelled"
         ).length;
         const activeKitchen = orders.filter((o) =>
           ["confirmed", "preparing", "ready"].includes(o.status)
@@ -749,9 +780,12 @@ export async function handleApiRequest(req, res) {
           nonCancelled.length > 0 ? Math.round(totalRevenue / nonCancelled.length) : 0;
 
         const byType = { dine_in: 0, pickup: 0, delivery: 0 };
+        const byBranch = { central: 0, express: 0 };
         const itemSales = {};
         for (const o of nonCancelled) {
           if (byType[o.orderType] != null) byType[o.orderType]++;
+          const bKey = o.branchId || "central";
+          if (byBranch[bKey] != null) byBranch[bKey]++;
           for (const line of o.items || []) {
             if (!itemSales[line.name]) {
               itemSales[line.name] = { name: line.name, qty: 0, revenue: 0 };
@@ -764,7 +798,6 @@ export async function handleApiRequest(req, res) {
           .sort((a, b) => b.qty - a.qty)
           .slice(0, 6);
 
-        // Last 7 days chart
         const daily = [];
         for (let i = 6; i >= 0; i--) {
           const d = new Date(Date.now() - i * 86400_000);
@@ -793,6 +826,7 @@ export async function handleApiRequest(req, res) {
             pendingReceipts,
             activeKitchen,
             byType,
+            byBranch,
             topItems,
             daily,
           }),
@@ -800,7 +834,6 @@ export async function handleApiRequest(req, res) {
         );
       }
 
-      // Update order status / verify receipt
       const adminOrderMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)$/);
       if (method === "PATCH" && adminOrderMatch) {
         const db = getDb();
@@ -864,6 +897,7 @@ export async function handleApiRequest(req, res) {
           return sendJson(res, 404, { error: "سفارش یافت نشد." }), true;
         }
         const [removed] = db.orders.splice(idx, 1);
+        cleanupOrderReceipt(removed?.receiptImageUrl);
         await saveDb();
         broadcastAdminEvent("order:deleted", { id: removed.id });
         return sendJson(res, 200, { ok: true }), true;
@@ -873,9 +907,7 @@ export async function handleApiRequest(req, res) {
       if (method === "POST" && pathname === "/api/admin/menu/items") {
         const body = await readJsonBody(req);
         const db = getDb();
-        const category = ["burgers", "fries", "shakes"].includes(body.category)
-          ? body.category
-          : "burgers";
+        const category = VALID_CATEGORIES.includes(body.category) ? body.category : "burgers";
         const name = String(body.name || "").trim().slice(0, 80);
         if (name.length < 2) {
           return sendJson(res, 400, { error: "لطفاً نام محصول را (حداقل ۲ کاراکتر) وارد کنید." }), true;
@@ -946,7 +978,6 @@ export async function handleApiRequest(req, res) {
         );
       }
 
-      // Delete custom menu item
       const deleteMenuItemMatch = pathname.match(/^\/api\/admin\/menu\/items\/([^/]+)$/);
       if (method === "DELETE" && deleteMenuItemMatch) {
         const db = getDb();
@@ -982,7 +1013,6 @@ export async function handleApiRequest(req, res) {
         );
       }
 
-      // Menu management (edit base item overrides OR custom items)
       if (method === "PUT" && pathname === "/api/admin/menu") {
         const body = await readJsonBody(req);
         const db = getDb();
@@ -1002,14 +1032,17 @@ export async function handleApiRequest(req, res) {
             return sendJson(res, 404, { error: "محصول مورد نظر یافت نشد." }), true;
           }
 
-          const target = customIdx >= 0 ? { ...db.customItems[customIdx] } : { ...(db.menuOverrides[body.itemId] || {}) };
+          const target =
+            customIdx >= 0
+              ? { ...db.customItems[customIdx] }
+              : { ...(db.menuOverrides[body.itemId] || {}) };
           const previousImage = target.image;
 
           if (typeof body.available === "boolean") target.available = body.available;
           if (typeof body.name === "string" && body.name.trim().length >= 2) {
             target.name = body.name.trim().slice(0, 80);
           }
-          if (customIdx >= 0 && ["burgers", "fries", "shakes"].includes(body.category)) {
+          if (customIdx >= 0 && VALID_CATEGORIES.includes(body.category)) {
             target.category = body.category;
           }
           if (body.price !== undefined) {
@@ -1086,6 +1119,36 @@ export async function handleApiRequest(req, res) {
         );
       }
 
+      // Manage burger add-ons
+      if (method === "PUT" && pathname === "/api/admin/addons") {
+        const body = await readJsonBody(req);
+        const db = getDb();
+        if (!Array.isArray(body.addons)) {
+          return sendJson(res, 400, { error: "لیست افزودنی‌ها نامعتبر است." }), true;
+        }
+        const cleaned = [];
+        for (const a of body.addons.slice(0, 30)) {
+          const name = String(a?.name || "").trim().slice(0, 60);
+          const price = Number(normalizeDigits(String(a?.price ?? 0)).replace(/[^\d]/g, "")) || 0;
+          if (!name || price < 0) continue;
+          const id =
+            typeof a.id === "string" && /^addon-[a-z0-9-]+$/i.test(a.id)
+              ? a.id
+              : `addon-${crypto.randomBytes(4).toString("hex")}`;
+          cleaned.push({
+            id,
+            name,
+            price,
+            category: a.category === "sauces" ? "sauces" : "toppings",
+            available: a.available !== false,
+          });
+        }
+        db.addons = cleaned;
+        await saveDb();
+        broadcastAdminEvent("menu:updated", { addons: db.addons });
+        return sendJson(res, 200, { addons: db.addons }), true;
+      }
+
       // Admin settings
       if (method === "PUT" && pathname === "/api/admin/settings") {
         const body = await readJsonBody(req);
@@ -1108,6 +1171,13 @@ export async function handleApiRequest(req, res) {
         if (body.estimatedPrepMinutes !== undefined) {
           const mins = Math.max(5, Math.min(180, Number(normalizeDigits(String(body.estimatedPrepMinutes))) || 25));
           s.estimatedPrepMinutes = mins;
+        }
+        if (body.hours && typeof body.hours === "object") {
+          const open = Number(normalizeDigits(String(body.hours.open ?? s.hours?.open ?? 12)));
+          const close = Number(normalizeDigits(String(body.hours.close ?? s.hours?.close ?? 24)));
+          if (Number.isFinite(open) && open >= 0 && open <= 24 && Number.isFinite(close) && close >= 0 && close <= 24) {
+            s.hours = { open, close };
+          }
         }
         if (typeof body.cardNumber === "string") s.cardNumber = normalizeDigits(body.cardNumber).trim().slice(0, 32);
         if (typeof body.cardOwner === "string") s.cardOwner = body.cardOwner.trim().slice(0, 60);

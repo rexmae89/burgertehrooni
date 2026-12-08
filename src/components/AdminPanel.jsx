@@ -35,6 +35,8 @@ import {
   faNum,
   priceLabel,
   BRAND,
+  BRANCHES,
+  getBranchById,
   MOODS,
   MOOD_EMOJI,
   FOOD_ICON_EMOJIS,
@@ -59,6 +61,7 @@ import {
   adminUpdateMenuApi,
   adminCreateMenuItemApi,
   adminDeleteMenuItemApi,
+  adminUpdateAddonsApi,
   adminUpdateSettingsApi,
   formatDateTimeFa,
   formatTimeFa,
@@ -76,14 +79,16 @@ function PrintReceiptSheet({ order }) {
   if (!order) return null;
   const typeMeta = ORDER_TYPE_META[order.orderType] || ORDER_TYPE_META.dine_in;
   const payMeta = PAYMENT_STATUS_META[order.paymentStatus] || PAYMENT_STATUS_META.pending_verification;
+  const branch = getBranchById(order.branchId);
 
   return (
     <div id="print-receipt-area" dir="rtl">
       <div className="receipt-sheet">
         <div className="receipt-center">
           <div className="receipt-brand">TEHROONI BURGER • طهرونی برگر</div>
-          <div className="receipt-sub">{BRAND.address}</div>
-          <div className="receipt-sub">تلفن: {BRAND.phoneDisplay}</div>
+          <div className="receipt-sub">{branch.name}</div>
+          <div className="receipt-sub">{branch.address}</div>
+          <div className="receipt-sub">تلفن: {branch.phoneDisplay}</div>
         </div>
 
         <div className="receipt-divider" />
@@ -140,7 +145,14 @@ function PrintReceiptSheet({ order }) {
           <tbody>
             {(order.items || []).map((line, i) => (
               <tr key={i}>
-                <td>{line.name}</td>
+                <td>
+                  <div>{line.name}</div>
+                  {Array.isArray(line.addons) && line.addons.length > 0 && (
+                    <div style={{ fontSize: "9px", color: "#444" }}>
+                      + {line.addons.map((a) => a.name).join("، ")}
+                    </div>
+                  )}
+                </td>
                 <td>{faNum(line.qty)}</td>
                 <td>{faNum(line.lineTotal)}</td>
               </tr>
@@ -176,7 +188,7 @@ function PrintReceiptSheet({ order }) {
         </div>
 
         <div className="receipt-divider" />
-        <div className="receipt-center receipt-sub">نوش جان! A TASTE OUT OF MATRIX</div>
+        <div className="receipt-center receipt-sub">نوش جان! طهرونی برگر اردبیل</div>
       </div>
     </div>
   );
@@ -188,9 +200,9 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
 
   const initialMode = item?.image ? "photo" : item?.icon ? "emoji" : "svg";
   const defaultSvgForCat = (cat) => {
-    if (cat === "fries") return { kind: "fries", extra: null };
-    if (cat === "shakes") return { kind: "shake", flavor: "vanilla" };
-    return { kind: "burger", extra: null, sauce: "#E5192D" };
+    if (cat === "salads") return { kind: "salad" };
+    if (cat === "drinks") return { kind: "drink", variant: "cola" };
+    return { kind: "burger", extra: null, sauce: "#D91B2B" };
   };
 
   const [category, setCategory] = useState(item?.category || defaultCategory);
@@ -414,8 +426,8 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
                 <div className="flex gap-2 flex-wrap">
                   {[
                     { id: "burgers", label: "🍔 برگرها" },
-                    { id: "fries", label: "🍟 فرایز بار" },
-                    { id: "shakes", label: "🥤 میلک شیک" },
+                    { id: "salads", label: "🥗 سالاد" },
+                    { id: "drinks", label: "🥤 نوشیدنی" },
                   ].map((c) => (
                     <button
                       key={c.id}
@@ -442,7 +454,7 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="مثلاً: دوبل اسمش گایز یا موهیتو ویژه"
+                placeholder="مثلاً: دوبل استیک طهرونی یا سالاد ویژه"
                 className="w-full rounded-xl brd bg-[var(--bg-2)] px-3.5 py-2.5 text-xs font-bold t-ink outline-none focus:border-[var(--red)]"
               />
             </div>
@@ -633,7 +645,7 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
                 rows={2}
                 value={ingredientsText}
                 onChange={(e) => setIngredientsText(e.target.value)}
-                placeholder="مثلاً: بیف ۱۵۰ گرم، پنیر چدار، بیکن، سس گایز"
+                placeholder="مثلاً: بیف ۱۵۰ گرم، پنیر گودا، بیکن، امریکن سس"
                 className="w-full rounded-xl brd bg-[var(--bg-2)] px-3.5 py-2 text-xs font-bold t-ink outline-none focus:border-[var(--red)] resize-none"
               />
             </div>
@@ -644,7 +656,7 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
                 <input
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="مثلاً: همراه با فرایز و سس گایز"
+                  placeholder="مثلاً: همراه با نان رومالی تازه"
                   className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2 text-xs font-bold t-ink outline-none focus:border-[var(--red)]"
                 />
               </div>
@@ -659,7 +671,7 @@ function MenuItemEditorModal({ item, defaultCategory = "burgers", onClose, onSav
                       setBadgeType(t);
                       if (t !== "none" && !badgeLabel) {
                         setBadgeLabel(
-                          t === "signature" ? "امضای گایز" : t === "spicy" ? "تند" : "پرفروش"
+                          t === "signature" ? "پیشنهاد سرآشپز" : t === "spicy" ? "تند" : "پرطرفدار"
                         );
                       }
                     }}
@@ -856,7 +868,7 @@ function SevenDayChart({ daily }) {
 }
 
 export default function AdminPanel({ onExitAdmin }) {
-  const { playSound, liveMenu, refreshBootstrap, settings } = useStore();
+  const { playSound, liveMenu, addons, refreshBootstrap, settings } = useStore();
 
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -873,6 +885,7 @@ export default function AdminPanel({ onExitAdmin }) {
   // Orders state
   const [orders, setOrders] = useState([]);
   const [orderFilter, setOrderFilter] = useState("active");
+  const [branchFilter, setBranchFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
   const [busyOrderId, setBusyOrderId] = useState("");
   const [rejectingId, setRejectingId] = useState("");
@@ -891,6 +904,11 @@ export default function AdminPanel({ onExitAdmin }) {
   const [confirmMenuReset, setConfirmMenuReset] = useState(false);
   const [editorState, setEditorState] = useState(null); // null | { mode: "create" | "edit", item?: object }
   const [confirmDeleteItemId, setConfirmDeleteItemId] = useState("");
+  const [addonsDraft, setAddonsDraft] = useState([]);
+  const [addonsBusy, setAddonsBusy] = useState(false);
+  const [newAddonName, setNewAddonName] = useState("");
+  const [newAddonPrice, setNewAddonPrice] = useState("");
+  const [newAddonCategory, setNewAddonCategory] = useState("toppings");
 
   // Settings form
   const [settingsForm, setSettingsForm] = useState({});
@@ -925,6 +943,10 @@ export default function AdminPanel({ onExitAdmin }) {
   }, []);
 
   useEffect(() => {
+    setAddonsDraft(Array.isArray(addons) ? addons.map((a) => ({ ...a })) : []);
+  }, [addons]);
+
+  useEffect(() => {
     setSettingsForm({
       cardNumber: settings.cardNumber || "",
       cardOwner: settings.cardOwner || "",
@@ -932,6 +954,8 @@ export default function AdminPanel({ onExitAdmin }) {
       deliveryFee: settings.deliveryFee ?? 45000,
       freeDeliveryThreshold: settings.freeDeliveryThreshold ?? 0,
       estimatedPrepMinutes: settings.estimatedPrepMinutes ?? 25,
+      openHour: settings.hours?.open ?? BRAND.hours.open,
+      closeHour: settings.hours?.close ?? BRAND.hours.close,
       acceptingOrders: settings.acceptingOrders !== false,
       allowPayAtLocation: settings.allowPayAtLocation !== false,
       storeOpenOverride: settings.storeOpenOverride || "auto",
@@ -1160,6 +1184,21 @@ export default function AdminPanel({ onExitAdmin }) {
     }
   };
 
+  const handleSaveAddons = async (nextList) => {
+    setAddonsBusy(true);
+    try {
+      await adminUpdateAddonsApi(nextList);
+      await refreshBootstrap();
+      playSound("pop");
+      setMenuMsg("لیست افزودنی‌های برگر ذخیره شد ✓");
+      setTimeout(() => setMenuMsg(""), 2500);
+    } catch (err) {
+      handleAdminError(err);
+    } finally {
+      setAddonsBusy(false);
+    }
+  };
+
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     setSettingsBusy(true);
@@ -1170,6 +1209,10 @@ export default function AdminPanel({ onExitAdmin }) {
         deliveryFee: digitsToNumber(settingsForm.deliveryFee),
         freeDeliveryThreshold: digitsToNumber(settingsForm.freeDeliveryThreshold),
         estimatedPrepMinutes: digitsToNumber(settingsForm.estimatedPrepMinutes) || 25,
+        hours: {
+          open: Math.min(24, Math.max(0, digitsToNumber(settingsForm.openHour))),
+          close: Math.min(24, Math.max(0, digitsToNumber(settingsForm.closeHour) || 24)),
+        },
       });
       await refreshBootstrap();
       playSound("pop");
@@ -1247,6 +1290,9 @@ export default function AdminPanel({ onExitAdmin }) {
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
+      if (branchFilter !== "all" && (o.branchId || "central") !== branchFilter) {
+        return false;
+      }
       if (orderFilter === "pending_pay") {
         if (!(o.paymentStatus === "pending_verification" && o.status !== "cancelled")) return false;
       } else if (orderFilter === "active") {
@@ -1259,12 +1305,12 @@ export default function AdminPanel({ onExitAdmin }) {
 
       if (orderSearch.trim()) {
         const q = normalizeDigits(orderSearch.trim().toLowerCase());
-        const hay = `${o.orderCode} ${o.customerName} ${o.customerPhone} ${o.tableNumber} ${o.address}`.toLowerCase();
+        const hay = `${o.orderCode} ${o.customerName} ${o.customerPhone} ${o.tableNumber} ${o.address} ${o.branchName || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [orders, orderFilter, orderSearch]);
+  }, [orders, orderFilter, branchFilter, orderSearch]);
 
   if (!authChecked) {
     return (
@@ -1393,7 +1439,7 @@ export default function AdminPanel({ onExitAdmin }) {
       <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--bg)]/92 backdrop-blur-md no-print">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt="طهرونی برگر" className="w-10 h-10 rounded-full object-cover" />
+            <img src="/logo.webp" alt="طهرونی برگر" className="w-10 h-10 rounded-full object-cover" />
             <div>
               <h1 className="font-black text-base sm:text-lg t-ink leading-tight">
                 پنل مدیریت <span className="t-red">طهرونی برگر</span>
@@ -1567,8 +1613,27 @@ export default function AdminPanel({ onExitAdmin }) {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 sm:w-64">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1 bg-[var(--card)] border border-[var(--line)] rounded-xl p-1">
+                  {[
+                    { id: "all", label: "همه شعب" },
+                    ...BRANCHES.map((b) => ({ id: b.id, label: b.shortName })),
+                  ].map((bf) => (
+                    <button
+                      key={bf.id}
+                      type="button"
+                      onClick={() => setBranchFilter(bf.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${
+                        branchFilter === bf.id
+                          ? "bg-[var(--red)] text-white"
+                          : "t-soft hover:t-ink"
+                      }`}
+                    >
+                      {bf.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative flex-1 sm:w-56">
                   <Search size={15} className="absolute top-1/2 right-3 -translate-y-1/2 t-soft" />
                   <input
                     value={orderSearch}
@@ -1626,6 +1691,9 @@ export default function AdminPanel({ onExitAdmin }) {
                             >
                               {typeMeta.emoji} {typeMeta.label}
                               {order.tableNumber ? ` • میز ${faNum(order.tableNumber)}` : ""}
+                            </span>
+                            <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-[var(--bg-2)] border border-[var(--line)] t-ink">
+                              {order.branchName || getBranchById(order.branchId).shortName}
                             </span>
                             <span
                               className={`text-[11px] font-black px-2.5 py-0.5 rounded-full border ${statusMeta.badgeClass}`}
@@ -1712,11 +1780,18 @@ export default function AdminPanel({ onExitAdmin }) {
                       {/* Order Items */}
                       <div className="space-y-1.5">
                         {(order.items || []).map((line, i) => (
-                          <div key={i} className="flex items-center justify-between text-xs font-bold">
-                            <span className="t-ink">
-                              {line.name} <span className="t-red font-black">× {faNum(line.qty)}</span>
-                            </span>
-                            <span className="t-soft">{priceLabel(line.lineTotal)}</span>
+                          <div key={i} className="space-y-0.5">
+                            <div className="flex items-center justify-between text-xs font-bold">
+                              <span className="t-ink">
+                                {line.name} <span className="t-red font-black">× {faNum(line.qty)}</span>
+                              </span>
+                              <span className="t-soft">{priceLabel(line.lineTotal)}</span>
+                            </div>
+                            {Array.isArray(line.addons) && line.addons.length > 0 && (
+                              <p className="text-[11px] font-bold t-soft pr-2">
+                                + افزودنی: {line.addons.map((a) => a.name).join("، ")}
+                              </p>
+                            )}
                           </div>
                         ))}
                         {order.deliveryFee > 0 && (
@@ -1933,12 +2008,16 @@ export default function AdminPanel({ onExitAdmin }) {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[var(--line)] space-y-1.5">
+                <div className="pt-3 border-t border-[var(--line)] space-y-2">
                   <h4 className="text-xs font-black t-ink">سهم روش‌های تحویل</h4>
                   <div className="flex items-center justify-between text-xs font-bold t-soft">
                     <span>🍽️ سالن: {faNum(stats.byType?.dine_in || 0)}</span>
                     <span>🛍️ بیرون‌بر: {faNum(stats.byType?.pickup || 0)}</span>
                     <span>🛵 پیک: {faNum(stats.byType?.delivery || 0)}</span>
+                  </div>
+                  <div className="pt-2 border-t border-[var(--line)] flex items-center justify-between text-xs font-bold t-soft">
+                    <span>شعبه مرکزی: {faNum(stats.byBranch?.central || 0)}</span>
+                    <span>شعبه اکسپرس: {faNum(stats.byBranch?.express || 0)}</span>
                   </div>
                 </div>
               </div>
@@ -2146,6 +2225,138 @@ export default function AdminPanel({ onExitAdmin }) {
                 );
               })}
             </div>
+
+            {/* Burger Add-ons / Toppings Manager */}
+            <div className="pop-card p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[var(--line)] pb-3">
+                <div>
+                  <h3 className="font-black text-sm sm:text-base t-ink">
+                    مدیریت افزودنی‌ها و سس‌های اضافه برگر (تاپ‌آپ)
+                  </h3>
+                  <p className="text-[11px] t-soft font-bold mt-0.5">
+                    این موارد هنگام باز کردن پاپ‌آپ هر برگر به مشتری نمایش داده می‌شوند.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={addonsBusy}
+                  onClick={() => handleSaveAddons(addonsDraft)}
+                  className="btn-primary rounded-xl px-4 py-2 text-xs font-black"
+                >
+                  {addonsBusy ? "در حال ذخیره..." : "ذخیره تغییرات افزودنی‌ها"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {addonsDraft.map((addon, idx) => (
+                  <div
+                    key={addon.id || idx}
+                    className="flex items-center gap-2 rounded-xl bg-[var(--bg-2)] border border-[var(--line)] p-2.5"
+                  >
+                    <input
+                      value={addon.name}
+                      onChange={(e) =>
+                        setAddonsDraft((prev) =>
+                          prev.map((a, i) => (i === idx ? { ...a, name: e.target.value } : a))
+                        )
+                      }
+                      className="flex-1 min-w-0 rounded-lg brd bg-[var(--card)] px-2.5 py-1.5 text-xs font-bold t-ink outline-none"
+                    />
+                    <input
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={addon.price}
+                      onChange={(e) =>
+                        setAddonsDraft((prev) =>
+                          prev.map((a, i) =>
+                            i === idx ? { ...a, price: digitsToNumber(e.target.value) } : a
+                          )
+                        )
+                      }
+                      className="w-24 rounded-lg brd bg-[var(--card)] px-2 py-1.5 text-xs font-black t-ink text-center outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAddonsDraft((prev) =>
+                          prev.map((a, i) =>
+                            i === idx ? { ...a, available: a.available === false } : a
+                          )
+                        )
+                      }
+                      className={`px-2 py-1.5 rounded-lg text-[10px] font-black border shrink-0 ${
+                        addon.available !== false
+                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/40"
+                          : "bg-red-500/15 text-red-400 border-red-500/40"
+                      }`}
+                    >
+                      {addon.available !== false ? "فعال" : "غیرفعال"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAddonsDraft((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="p-1.5 t-soft hover:text-red-400"
+                      aria-label="حذف افزودنی"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add new add-on row */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--line)]">
+                <input
+                  value={newAddonName}
+                  onChange={(e) => setNewAddonName(e.target.value)}
+                  placeholder="نام افزودنی جدید (مثلاً پنیر چدار اضافه)"
+                  className="flex-1 min-w-[160px] rounded-xl brd bg-[var(--bg-2)] px-3 py-2 text-xs font-bold t-ink outline-none"
+                />
+                <input
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={newAddonPrice}
+                  onChange={(e) => setNewAddonPrice(e.target.value)}
+                  placeholder="قیمت (تومان)"
+                  className="w-32 rounded-xl brd bg-[var(--bg-2)] px-3 py-2 text-xs font-black t-ink text-center outline-none"
+                />
+                <select
+                  value={newAddonCategory}
+                  onChange={(e) => setNewAddonCategory(e.target.value)}
+                  className="rounded-xl brd bg-[var(--bg-2)] px-2.5 py-2 text-xs font-bold t-ink outline-none"
+                >
+                  <option value="toppings">تاپینگ / مخلفات</option>
+                  <option value="sauces">سس دیپ</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanName = newAddonName.trim();
+                    if (!cleanName) return;
+                    const next = [
+                      ...addonsDraft,
+                      {
+                        id: `addon-${Date.now().toString(36)}`,
+                        name: cleanName,
+                        price: digitsToNumber(newAddonPrice),
+                        category: newAddonCategory,
+                        available: true,
+                      },
+                    ];
+                    setAddonsDraft(next);
+                    setNewAddonName("");
+                    setNewAddonPrice("");
+                    handleSaveAddons(next);
+                  }}
+                  className="chip rounded-xl px-3.5 py-2 text-xs font-black flex items-center gap-1"
+                >
+                  <Plus size={14} />
+                  افزودن
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -2235,6 +2446,29 @@ export default function AdminPanel({ onExitAdmin }) {
                   onChange={(e) =>
                     setSettingsForm((s) => ({ ...s, estimatedPrepMinutes: e.target.value }))
                   }
+                  className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--line)]">
+              <div>
+                <label className="block text-xs font-black t-ink mb-1">ساعت شروع کاری (۰ تا ۲۴)</label>
+                <input
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={settingsForm.openHour ?? 12}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, openHour: e.target.value }))}
+                  className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-black t-ink mb-1">ساعت پایان کاری (۰ تا ۲۴)</label>
+                <input
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={settingsForm.closeHour ?? 24}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, closeHour: e.target.value }))}
                   className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink outline-none"
                 />
               </div>

@@ -8,11 +8,10 @@ import { handleApiRequest } from './server/api.js'
 
 const filePath = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 
-function burgerGuysApiPlugin() {
+function tehrooniApiPlugin() {
   return {
-    name: 'burgerguys-api',
+    name: 'tehrooni-api',
     configureServer(server) {
-      // The admin panel is its own page (admin.html), not a route of the site.
       server.middlewares.use((req, res, next) => {
         const url = req.url || '/'
         const queryIndex = url.indexOf('?')
@@ -36,13 +35,10 @@ function burgerGuysApiPlugin() {
   }
 }
 
-/* Static hosts resolve /admin to dist/admin/index.html, so the built
-   admin page is also emitted in that directory. Asset URLs are absolute
-   (/assets/...), which keeps the copy identical to admin.html. */
 function adminDirectoryPlugin() {
   let outDir = 'dist'
   return {
-    name: 'burgerguys-admin-dir',
+    name: 'tehrooni-admin-dir',
     apply: 'build',
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir)
@@ -58,7 +54,7 @@ function adminDirectoryPlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), burgerGuysApiPlugin(), adminDirectoryPlugin()],
+  plugins: [react(), tailwindcss(), tehrooniApiPlugin(), adminDirectoryPlugin()],
   server: {
     port: Number(process.env.PORT) || 3000,
     strictPort: false,

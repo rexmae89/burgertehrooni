@@ -4,7 +4,7 @@ import {
   Plus,
   Minus,
   Trash2,
-  MessageCircle,
+  Phone,
   Copy,
   ShoppingBag,
   Check,
@@ -22,9 +22,10 @@ import {
   Receipt,
   CheckCircle2,
   Flame,
+  MapPin,
 } from "lucide-react";
 import confetti from "canvas-confetti";
-import { BRAND, faNum, priceLabel } from "../data/menuData.js";
+import { BRANCHES, faNum, getBranchById, priceLabel } from "../data/menuData.js";
 import { useStore } from "../context/StoreContext.jsx";
 import ItemArt from "./ItemArt.jsx";
 import {
@@ -41,19 +42,20 @@ import {
   timeAgoFa,
 } from "../utils/ordersApi.js";
 
-function buildOrderText(lines, total, table) {
-  let text = "🍔 سفارش — طهرونی برگر\n";
+function buildOrderText(lines, total, branch, table) {
+  let text = `🍔 سفارش — طهرونی برگر (${branch.shortName})\n`;
   if (table) text += `میز شماره ${faNum(table)}\n`;
   text += "\n";
   lines.forEach((l, i) => {
-    const linePrice = (l.item.price || 0) * l.qty;
-    text += `${faNum(i + 1)}) ${l.item.name} × ${faNum(l.qty)} — ${priceLabel(linePrice)}\n`;
+    const addonNames = (l.resolvedAddons || []).map((a) => a.name).join("، ");
+    text += `${faNum(i + 1)}) ${l.item.name} × ${faNum(l.qty)} — ${priceLabel(l.lineTotal)}\n`;
+    if (addonNames) text += `   + افزودنی: ${addonNames}\n`;
   });
-  text += `\nجمع: ${priceLabel(total)}\n\nممنون 🙏`;
+  text += `\nجمع کل: ${priceLabel(total)}`;
   return text;
 }
 
-const STEP_LABELS = ["سبد خرید", "روش تحویل", "پرداخت و ثبت"];
+const STEP_LABELS = ["سبد خرید", "شعبه و تحویل", "پرداخت و ثبت"];
 
 function OrderProgress({ order }) {
   if (order.status === "cancelled") {
@@ -138,6 +140,7 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
   const statusMeta = ORDER_STATUS_META[order.status] || ORDER_STATUS_META.confirmed;
   const typeMeta = ORDER_TYPE_META[order.orderType] || ORDER_TYPE_META.dine_in;
   const payMeta = PAYMENT_STATUS_META[order.paymentStatus] || PAYMENT_STATUS_META.pending_verification;
+  const branch = getBranchById(order.branchId);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -175,21 +178,20 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
     }
   };
 
-  const whatsappSummary = `سلام، سفارش من با کد ${order.orderCode} ثبت شد.\nمبلغ: ${priceLabel(order.total)}`;
-  const whatsappUrl = `https://wa.me/${BRAND.phoneIntl}?text=${encodeURIComponent(whatsappSummary)}`;
-
   return (
     <div className="rounded-2xl bg-[var(--bg-2)] border border-[var(--line)] p-4 space-y-3">
-      {/* Top Row */}
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-black text-base t-ink tracking-wide" dir="ltr">
               #{order.orderCode}
             </span>
             <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${typeMeta.badgeClass}`}>
               {typeMeta.emoji} {typeMeta.shortLabel}
               {order.tableNumber ? ` • میز ${faNum(order.tableNumber)}` : ""}
+            </span>
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--line)] t-soft">
+              {order.branchName || branch.shortName}
             </span>
           </div>
           <p className="text-[11px] t-soft font-bold mt-0.5">
@@ -205,18 +207,15 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
         </span>
       </div>
 
-      {/* Stepper */}
       <OrderProgress order={order} />
 
-      {/* Payment badge */}
       <div className="flex items-center justify-between text-xs pt-1 border-t border-[var(--line)]">
         <span className={`px-2 py-0.5 rounded-lg border font-bold text-[11px] ${payMeta.badgeClass}`}>
           {payMeta.label}
         </span>
-        <span className="font-black t-red text-sm">{priceLabel(order.total)}</span>
+        <span className="font-black t-red text-sm font-menu">{priceLabel(order.total)}</span>
       </div>
 
-      {/* Rejected receipt re-upload box */}
       {order.paymentStatus === "rejected" && trackingToken && (
         <div className="rounded-xl bg-red-500/10 border border-red-500/35 p-3 space-y-2.5">
           <p className="text-xs font-black text-red-400 flex items-center gap-1.5">
@@ -261,13 +260,20 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
       )}
 
       {/* Items summary */}
-      <div className="bg-[var(--card)]/70 rounded-xl p-2.5 space-y-1 border border-[var(--line)]">
+      <div className="bg-[var(--card)]/70 rounded-xl p-2.5 space-y-1.5 border border-[var(--line)]">
         {(order.items || []).map((line, i) => (
-          <div key={i} className="flex items-center justify-between text-xs font-bold">
-            <span className="t-ink">
-              {line.name} <span className="t-red">× {faNum(line.qty)}</span>
-            </span>
-            <span className="t-soft font-menu">{priceLabel(line.lineTotal)}</span>
+          <div key={i} className="space-y-0.5">
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="t-ink">
+                {line.name} <span className="t-red">× {faNum(line.qty)}</span>
+              </span>
+              <span className="t-soft font-menu">{priceLabel(line.lineTotal)}</span>
+            </div>
+            {Array.isArray(line.addons) && line.addons.length > 0 && (
+              <p className="text-[10px] t-soft font-bold pr-2">
+                + {line.addons.map((a) => a.name).join("، ")}
+              </p>
+            )}
           </div>
         ))}
         {order.deliveryFee > 0 && (
@@ -280,13 +286,12 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
 
       <div className="flex items-center justify-between gap-2 pt-0.5">
         <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noreferrer"
+          href={`tel:${branch.phone}`}
           className="text-[11px] font-extrabold t-soft hover:t-ink flex items-center gap-1"
         >
-          <MessageCircle size={13} />
-          پشتیبانی واتساپ
+          <Phone size={13} className="t-red" />
+          <span>تماس با {branch.shortName}</span>
+          <span dir="ltr">({branch.phoneDisplay})</span>
         </a>
         {(order.receiptImageUrl || order.hasReceipt) && trackingToken && (
           <a
@@ -296,7 +301,7 @@ function TrackedOrderCard({ order, trackingToken, onUpdated }) {
             className="text-[11px] font-extrabold t-red flex items-center gap-1"
           >
             <Receipt size={13} />
-            مشاهده فیش ارسالی
+            مشاهده فیش
           </a>
         )}
       </div>
@@ -308,12 +313,16 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const {
     trayLines,
     trayTotal,
+    addToTray,
     changeQty,
     removeFromTray,
     clearTray,
     playSound,
     settings,
     isOpen,
+    liveMenu,
+    branchId,
+    setBranchId,
     refreshBootstrap,
     trackedOrders,
     trackedTokens,
@@ -325,7 +334,6 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [step, setStep] = useState(1);
 
-  // Order form fields
   const [orderType, setOrderType] = useState("dine_in");
   const [tableNumber, setTableNumber] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -334,25 +342,34 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const [pickupTime, setPickupTime] = useState("فوری (حدود ۲۵ دقیقه)");
   const [notes, setNotes] = useState("");
 
-  // Payment fields
   const [paymentMethod, setPaymentMethod] = useState("card_to_card");
   const [receiptRefCode, setReceiptRefCode] = useState("");
   const [receiptDataUrl, setReceiptDataUrl] = useState("");
   const [receiptFileName, setReceiptFileName] = useState("");
 
-  // UI feedback
   const [copiedKey, setCopiedKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [justOrderedCode, setJustOrderedCode] = useState("");
 
-  // Manual code lookup in tracker tab
   const [lookupCode, setLookupCode] = useState("");
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupError, setLookupError] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
 
   const fileRef = useRef(null);
+  const selectedBranch = getBranchById(branchId);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     if (open) {
@@ -363,7 +380,6 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     }
   }, [open, initialTab, refreshBootstrap, refreshTrackedOrders]);
 
-  // Live poll tracked orders while tracking tab is visible
   useEffect(() => {
     if (!open || activeTab !== "track") return;
     const id = setInterval(() => {
@@ -390,18 +406,26 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const cardReady = Boolean(String(settings.cardNumber || "").trim());
   const paymentBlocked = !cardReady && !settings.allowPayAtLocation;
 
-  // Without a configured card number, card-to-card is not an option.
   useEffect(() => {
     if (!cardReady && settings.allowPayAtLocation && paymentMethod === "card_to_card") {
       setPaymentMethod("pay_at_location");
     }
   }, [cardReady, settings.allowPayAtLocation, paymentMethod]);
 
+  /* Smart Upsell: suggest cold drinks or Caesar salad if not in tray */
+  const upsellItems = useMemo(() => {
+    const inCartBaseIds = new Set(trayLines.map((l) => l.item.baseId || l.id));
+    const candidates = [
+      ...(liveMenu.drinks?.items || []),
+      ...(liveMenu.salads?.items || []),
+    ].filter((it) => it.available !== false && !inCartBaseIds.has(it.id));
+    return candidates.slice(0, 3);
+  }, [liveMenu, trayLines]);
+
   const orderText = useMemo(
-    () => buildOrderText(trayLines, trayTotal, tableNumber),
-    [trayLines, trayTotal, tableNumber]
+    () => buildOrderText(trayLines, trayTotal, selectedBranch, tableNumber),
+    [trayLines, trayTotal, selectedBranch, tableNumber]
   );
-  const whatsappUrl = `https://wa.me/${BRAND.phoneIntl}?text=${encodeURIComponent(orderText)}`;
 
   if (!open) return null;
 
@@ -430,6 +454,8 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     }
   };
 
+  const isValidPhone = (p) => /^09\d{9}$/.test(p) || /^0\d{9,10}$/.test(p);
+
   const validateStep2 = () => {
     setErrorMsg("");
     if (orderType === "dine_in") {
@@ -442,9 +468,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
         setErrorMsg("لطفاً نام خود را وارد کنید.");
         return false;
       }
-      const cleanPhone = normalizeDigits(customerPhone).replace(/\s+/g, "");
-      if (cleanPhone.length < 8) {
-        setErrorMsg("لطفاً شماره تماس معتبر وارد کنید.");
+      const cleanPhone = normalizeDigits(customerPhone).replace(/[\s-]+/g, "");
+      if (!isValidPhone(cleanPhone)) {
+        setErrorMsg("لطفاً شماره موبایل ۱۱ رقمی معتبر (مثلاً ۰۹۱۴...) وارد کنید.");
         return false;
       }
     } else if (orderType === "delivery") {
@@ -452,9 +478,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
         setErrorMsg("لطفاً نام تحویل‌گیرنده را وارد کنید.");
         return false;
       }
-      const cleanPhone = normalizeDigits(customerPhone).replace(/\s+/g, "");
-      if (cleanPhone.length < 8) {
-        setErrorMsg("لطفاً شماره موبایل معتبر وارد کنید.");
+      const cleanPhone = normalizeDigits(customerPhone).replace(/[\s-]+/g, "");
+      if (!isValidPhone(cleanPhone)) {
+        setErrorMsg("لطفاً شماره موبایل ۱۱ رقمی معتبر (مثلاً ۰۹۱۴...) وارد کنید.");
         return false;
       }
       if (address.trim().length < 5) {
@@ -481,10 +507,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     setSubmitting(true);
     try {
       const payload = {
+        branchId,
         orderType,
         tableNumber: normalizeDigits(tableNumber).trim(),
         customerName: customerName.trim(),
-        customerPhone: normalizeDigits(customerPhone).trim(),
+        customerPhone: normalizeDigits(customerPhone).replace(/[\s-]+/g, ""),
         address: address.trim(),
         pickupTime,
         notes: notes.trim(),
@@ -492,7 +519,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
         receiptImageDataUrl: paymentMethod === "card_to_card" ? receiptDataUrl || undefined : undefined,
         receiptRefCode:
           paymentMethod === "card_to_card" ? normalizeDigits(receiptRefCode).trim() : undefined,
-        items: trayLines.map((l) => ({ id: l.id, qty: l.qty })),
+        items: trayLines.map((l) => ({
+          id: l.id,
+          qty: l.qty,
+          addonIds: l.addonIds || [],
+        })),
       };
 
       const res = await createOrderApi(payload);
@@ -507,7 +538,12 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
       setActiveTab("track");
       playSound("bell");
       try {
-        confetti({ particleCount: 55, spread: 75, origin: { y: 0.75 } });
+        confetti({
+          particleCount: 55,
+          spread: 75,
+          origin: { y: 0.75 },
+          colors: ["#F41F2E", "#F9B934", "#FFFFFF"],
+        });
       } catch {
         /* ignore */
       }
@@ -529,9 +565,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
       const normalizedCode = clean.toUpperCase().startsWith("TB-")
         ? clean.toUpperCase()
         : `TB-${clean.toUpperCase()}`;
-      const saved = trackedTokens.find(
-        (t) => t.orderCode.toUpperCase() === normalizedCode
-      );
+      const saved = trackedTokens.find((t) => t.orderCode.toUpperCase() === normalizedCode);
       const data = await fetchOrderApi(normalizedCode, saved?.trackingToken);
       setLookupResult(data.order);
     } catch (err) {
@@ -545,9 +579,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
   return (
     <div className="fixed inset-0 z-50" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
       <div
-        className="absolute bottom-0 inset-x-0 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:inset-x-auto sm:left-6 sm:w-[470px] bg-[var(--card)] rounded-t-3xl sm:rounded-3xl border-2 border-[var(--ink)] shadow-2xl pop-in max-h-[92vh] flex flex-col overflow-hidden"
+        className="absolute bottom-0 inset-x-0 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:inset-x-auto sm:left-6 sm:w-[480px] bg-[var(--card)] rounded-t-3xl sm:rounded-3xl border border-[var(--line)] shadow-2xl pop-in max-h-[92vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="پنل سفارش و پیگیری"
@@ -556,10 +590,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
         <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[var(--line)] space-y-3 shrink-0">
           <div className="flex items-center justify-between">
             <h3 className="font-black text-base sm:text-lg t-ink flex items-center gap-2">
-              <ShoppingBag size={20} className="t-red" />
+              <ShoppingBag size={19} className="t-red" />
               <span>سفارش آنلاین طهرونی برگر</span>
             </h3>
             <button
+              type="button"
               onClick={onClose}
               className="w-9 h-9 rounded-full brd flex items-center justify-center hover:bg-[var(--red)] hover:text-white transition-colors"
               aria-label="بستن پنل سفارش"
@@ -577,9 +612,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 setErrorMsg("");
               }}
               className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                activeTab === "cart"
-                  ? "bg-[var(--red)] text-white shadow-md"
-                  : "t-soft hover:t-ink"
+                activeTab === "cart" ? "bg-[var(--red)] text-white shadow-md" : "t-soft hover:t-ink"
               }`}
             >
               <ShoppingBag size={14} />
@@ -597,9 +630,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 setErrorMsg("");
               }}
               className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                activeTab === "track"
-                  ? "bg-[var(--red)] text-white shadow-md"
-                  : "t-soft hover:t-ink"
+                activeTab === "track" ? "bg-[var(--red)] text-white shadow-md" : "t-soft hover:t-ink"
               }`}
             >
               <Clock size={14} />
@@ -614,13 +645,12 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
         {/* ===================== TAB 1: CART & CHECKOUT ===================== */}
         {activeTab === "cart" && (
           <>
-            {/* Empty State */}
             {trayLines.length === 0 ? (
               <div className="flex-1 overflow-y-auto px-5 py-12 text-center">
-                <span className="text-5xl block mb-3">🛒</span>
-                <p className="font-black t-ink text-base">سینیت خالیه!</p>
+                <span className="text-5xl block mb-3">🍔</span>
+                <p className="font-black t-ink text-base">سینی سفارشت خالیه!</p>
                 <p className="t-soft text-sm mt-1">
-                  از منوی داغ طهرونی برگر یا فرایز انتخاب کن تا سفارشت رو ثبت کنیم.
+                  از منوی داغ طهرونی برگر انتخاب کن تا سفارشت رو بفرستیم روی گریل.
                 </p>
                 {trackedOrders.length > 0 && (
                   <button
@@ -635,7 +665,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               </div>
             ) : (
               <>
-                {/* Stepper indicator */}
+                {/* Stepper */}
                 <div className="px-5 py-2.5 bg-[var(--bg-2)]/70 border-b border-[var(--line)] flex items-center justify-between gap-2 shrink-0">
                   {STEP_LABELS.map((lbl, idx) => {
                     const num = idx + 1;
@@ -668,12 +698,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                   })}
                 </div>
 
-                {/* Scrollable Body */}
                 <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
                   {!settings.acceptingOrders && (
                     <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-xs font-bold text-amber-400 flex items-center gap-2">
                       <AlertCircle size={16} className="shrink-0" />
-                      <span>ثبت سفارش آنلاین هم‌اکنون موقتاً متوقف است. لطفاً تماس بگیرید.</span>
+                      <span>ثبت سفارش آنلاین هم‌اکنون موقتاً متوقف است. لطفاً با شعبه تماس بگیرید.</span>
                     </div>
                   )}
 
@@ -695,32 +724,38 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                     </div>
                   )}
 
-                  {/* -------- STEP 1: CART ITEMS -------- */}
+                  {/* -------- STEP 1: CART ITEMS + UPSELL -------- */}
                   {step === 1 && (
                     <div className="space-y-3">
                       {trayLines.map((l) => {
                         const unavail = l.item.available === false;
                         return (
                           <div
-                            key={l.id}
-                            className={`flex items-center gap-3 bg-[var(--bg-2)] rounded-2xl p-3 brd ${
+                            key={l.key}
+                            className={`flex items-start gap-3 bg-[var(--bg-2)] rounded-2xl p-3 brd ${
                               unavail ? "opacity-60 border-red-500/50" : ""
                             }`}
                           >
-                            <div className="shrink-0">
-                              <ItemArt item={l.item} size={50} />
+                            <div className="shrink-0 mt-0.5">
+                              <ItemArt item={l.item} size={48} />
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="font-black font-menu t-ink text-sm truncate">
                                 {l.item.name}
                               </p>
-                              <p className="text-[11px] font-bold font-menu t-red mt-0.5">
-                                {unavail ? "ناموجود شده (حذف کنید)" : priceLabel(l.item.price)}
+                              {l.resolvedAddons && l.resolvedAddons.length > 0 && (
+                                <p className="text-[10px] font-bold t-soft mt-0.5 leading-4">
+                                  + {l.resolvedAddons.map((a) => a.name).join("، ")}
+                                </p>
+                              )}
+                              <p className="text-[11px] font-black font-menu t-red mt-1">
+                                {unavail ? "ناموجود شده (حذف کنید)" : priceLabel(l.lineTotal)}
                               </p>
                               <div className="flex items-center gap-2 mt-1.5">
                                 <button
+                                  type="button"
                                   onClick={() => {
-                                    changeQty(l.id, -1);
+                                    changeQty(l.key, -1);
                                     playSound("drop");
                                   }}
                                   className="w-7 h-7 rounded-lg brd bg-[var(--card)] flex items-center justify-center"
@@ -732,8 +767,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                                   {faNum(l.qty)}
                                 </span>
                                 <button
+                                  type="button"
                                   onClick={() => {
-                                    changeQty(l.id, 1);
+                                    changeQty(l.key, 1);
                                     playSound("pop");
                                   }}
                                   className="w-7 h-7 rounded-lg brd bg-[var(--card)] flex items-center justify-center"
@@ -744,18 +780,51 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                               </div>
                             </div>
                             <button
+                              type="button"
                               onClick={() => {
-                                removeFromTray(l.id);
+                                removeFromTray(l.key);
                                 playSound("drop");
                               }}
                               className="t-soft hover:t-red shrink-0 p-1"
                               aria-label="حذف"
                             >
-                              <Trash2 size={17} />
+                              <Trash2 size={16} />
                             </button>
                           </div>
                         );
                       })}
+
+                      {/* Smart Upsell Strip */}
+                      {upsellItems.length > 0 && (
+                        <div className="rounded-2xl bg-[var(--bg-2)]/65 border border-[var(--line)] p-3 space-y-2">
+                          <span className="block text-[11px] font-black t-ink">
+                            کنار برگر نوشیدنی یا سالاد هم بیاریم؟
+                          </span>
+                          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                            {upsellItems.map((u) => (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onClick={() => {
+                                  addToTray(u.id);
+                                  playSound("pop");
+                                }}
+                                className="flex items-center gap-2 bg-[var(--card)] border border-[var(--line)] hover:border-[var(--red)] rounded-xl px-2.5 py-1.5 shrink-0 transition-colors"
+                              >
+                                <ItemArt item={u} size={28} />
+                                <div className="text-right">
+                                  <span className="block text-[11px] font-extrabold t-ink leading-tight">
+                                    {u.name.split(" (")[0]}
+                                  </span>
+                                  <span className="block text-[10px] font-black t-red font-menu">
+                                    +{faNum(u.price)}
+                                  </span>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div>
                         <label
@@ -769,16 +838,58 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                           rows={2}
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
-                          placeholder="مثلاً: بدون پیاز، سس گایز اضافه، گوشت کاملاً پخته..."
+                          placeholder="مثلاً: بدون پیاز، سس مخصوص طهرونی اضافه، کاملاً برشته..."
                           className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2 text-xs font-bold t-ink outline-none focus:border-[var(--red)] resize-none"
                         />
                       </div>
                     </div>
                   )}
 
-                  {/* -------- STEP 2: ORDER TYPE & DETAILS -------- */}
+                  {/* -------- STEP 2: BRANCH + ORDER TYPE & DETAILS -------- */}
                   {step === 2 && (
                     <div className="space-y-4">
+                      {/* Branch Picker with Mini Storefront Icons */}
+                      <div>
+                        <p className="text-xs font-black t-ink mb-2 flex items-center gap-1.5">
+                          <MapPin size={14} className="t-red" />
+                          انتخاب شعبه طهرونی برگر:
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {BRANCHES.map((b) => {
+                            const active = branchId === b.id;
+                            return (
+                              <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => {
+                                  setBranchId(b.id);
+                                  playSound("pop");
+                                }}
+                                className={`flex items-center gap-2.5 p-2.5 rounded-2xl border-2 text-right transition-all ${
+                                  active
+                                    ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
+                                    : "bg-[var(--bg-2)] border-[var(--line)] t-soft hover:t-ink"
+                                }`}
+                              >
+                                <img
+                                  src={b.image}
+                                  alt={b.shortName}
+                                  className="w-11 h-11 rounded-xl bg-[var(--card)] border border-[var(--line)] p-1 object-contain shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <span className="block text-xs font-black t-ink truncate">
+                                    {b.shortName}
+                                  </span>
+                                  <span className="block text-[10px] font-bold t-soft truncate mt-0.5">
+                                    {b.shortAddress}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       <div>
                         <p className="text-xs font-black t-ink mb-2">چطور سفارشتون رو تحویل می‌گیرید؟</p>
                         <div className="grid grid-cols-3 gap-2">
@@ -800,11 +911,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                                 }}
                                 className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1.5 text-center transition-all ${
                                   active
-                                    ? "bg-[var(--red)]/12 border-[var(--red)] t-ink shadow-[0_0_16px_rgba(255,42,59,0.2)]"
+                                    ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
                                     : "bg-[var(--bg-2)] border-[var(--line)] t-soft hover:t-ink"
                                 }`}
                               >
-                                <Icon size={20} className={active ? "t-red" : ""} />
+                                <Icon size={19} className={active ? "t-red" : ""} />
                                 <span className="text-xs font-black">{opt.label}</span>
                               </button>
                             );
@@ -916,7 +1027,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             </div>
                           </div>
                           <p className="text-[11px] t-soft font-bold">
-                            آدرس تحویل: {BRAND.address}
+                            تحویل از {selectedBranch.shortName}: {selectedBranch.address}
                           </p>
                         </div>
                       )}
@@ -974,12 +1085,12 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                     </div>
                   )}
 
-                  {/* -------- STEP 3: PAYMENT (CARD TO CARD) -------- */}
+                  {/* -------- STEP 3: PAYMENT -------- */}
                   {step === 3 && (
                     <div className="space-y-3.5">
                       {paymentBlocked && (
                         <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-3 text-[11px] font-bold text-amber-400 leading-6">
-                          پرداخت آنلاین هنوز توسط رستوران فعال نشده است. لطفاً تلفنی سفارش دهید.
+                          پرداخت آنلاین هنوز توسط رستوران فعال نشده است. لطفاً تلفنی با شعبه سفارش دهید.
                         </div>
                       )}
 
@@ -1022,12 +1133,11 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
                       {paymentMethod === "card_to_card" ? (
                         <div className="space-y-3">
-                          {/* Stylish Bank Card */}
                           <div
                             className="rounded-2xl p-4 text-white relative overflow-hidden border border-white/15 shadow-lg"
                             style={{
                               background:
-                                "linear-gradient(135deg, #1b1e28 0%, #2a1218 55%, #8f1422 100%)",
+                                "linear-gradient(135deg, #1b181d 0%, #3a1219 55%, #b01220 100%)",
                             }}
                           >
                             <div className="flex items-center justify-between text-[11px] opacity-85 mb-2">
@@ -1036,19 +1146,13 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             </div>
 
                             <div className="flex items-center justify-between gap-2 my-2 bg-black/25 rounded-xl px-3 py-2 border border-white/10">
-                              <span
-                                className="font-black text-base sm:text-lg tracking-wider"
-                                dir="ltr"
-                              >
+                              <span className="font-black text-base sm:text-lg tracking-wider" dir="ltr">
                                 {settings.cardNumber}
                               </span>
                               <button
                                 type="button"
                                 onClick={() =>
-                                  copyValue(
-                                    (settings.cardNumber || "").replace(/[^\d]/g, ""),
-                                    "card"
-                                  )
+                                  copyValue((settings.cardNumber || "").replace(/[^\d]/g, ""), "card")
                                 }
                                 className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-black flex items-center gap-1 shrink-0"
                               >
@@ -1058,7 +1162,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             </div>
 
                             <div className="flex items-center justify-between text-xs mt-2">
-                              <span className="opacity-85">به نام: <strong>{settings.cardOwner}</strong></span>
+                              <span className="opacity-85">
+                                به نام: <strong>{settings.cardOwner}</strong>
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => copyValue(String(grandTotal), "amount")}
@@ -1069,7 +1175,6 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             </div>
                           </div>
 
-                          {/* Upload Receipt */}
                           <div className="bg-[var(--bg-2)] rounded-2xl p-3.5 border border-[var(--line)] space-y-3">
                             <p className="text-xs font-black t-ink">
                               ارسال فیش یا کد پیگیری برای تایید ادمین:
@@ -1143,13 +1248,17 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             پرداخت هنگام تحویل با کارتخوان یا نقدی
                           </p>
                           <p className="t-soft leading-6">
-                            سفارش شما بلافاصله در آشپزخانه ثبت می‌شود و مبلغ را هنگام تحویل در سالن، صندوق یا به پیک پرداخت می‌کنید.
+                            سفارش شما بلافاصله در آشپزخانه {selectedBranch.shortName} ثبت می‌شود و مبلغ را هنگام تحویل پرداخت می‌کنید.
                           </p>
                         </div>
                       )}
 
-                      {/* Final Totals Breakdown */}
+                      {/* Final Breakdown */}
                       <div className="bg-[var(--bg-2)] rounded-2xl p-3 border border-[var(--line)] space-y-1 text-xs">
+                        <div className="flex justify-between t-soft font-bold">
+                          <span>شعبه انتخابی:</span>
+                          <span className="t-ink font-black">{selectedBranch.shortName}</span>
+                        </div>
                         <div className="flex justify-between t-soft font-bold">
                           <span>جمع غذاها ({faNum(trayLines.reduce((s, l) => s + l.qty, 0))} عدد):</span>
                           <span>{priceLabel(trayTotal)}</span>
@@ -1162,7 +1271,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                         )}
                         <div className="flex justify-between font-black text-sm pt-1 border-t border-[var(--line)]">
                           <span className="t-ink">مبلغ نهایی:</span>
-                          <span className="t-red">{priceLabel(grandTotal)}</span>
+                          <span className="t-red font-menu">{priceLabel(grandTotal)}</span>
                         </div>
                       </div>
                     </div>
@@ -1175,7 +1284,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                     <>
                       <div className="flex items-center justify-between text-sm">
                         <span className="t-soft font-bold">جمع سفارش:</span>
-                        <span className="font-black t-red text-lg">{priceLabel(trayTotal)}</span>
+                        <span className="font-black t-red text-lg font-menu">
+                          {priceLabel(trayTotal)}
+                        </span>
                       </div>
                       <button
                         type="button"
@@ -1191,26 +1302,17 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                             : ""
                         }`}
                       >
-                        <span>ادامه و انتخاب روش تحویل</span>
+                        <span>ادامه و انتخاب شعبه / تحویل</span>
                         <ChevronLeft size={17} />
                       </button>
                       <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <a
-                          href={whatsappUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-[11px] font-bold t-soft hover:t-ink flex items-center gap-1"
-                        >
-                          <MessageCircle size={13} />
-                          ارسال مستقیم با واتساپ
-                        </a>
                         <button
                           type="button"
                           onClick={() => copyValue(orderText, "text")}
                           className="text-[11px] font-bold t-soft hover:t-ink flex items-center gap-1"
                         >
                           {copiedKey === "text" ? <Check size={13} /> : <Copy size={13} />}
-                          {copiedKey === "text" ? "متن کپی شد!" : "کپی لیست سفارش"}
+                          {copiedKey === "text" ? "لیست کپی شد!" : "کپی لیست سفارش"}
                         </button>
                         <button
                           type="button"
@@ -1220,7 +1322,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                           }}
                           className="text-[11px] font-bold t-soft hover:t-red"
                         >
-                          خالی کردن
+                          خالی کردن سینی
                         </button>
                       </div>
                     </>
@@ -1297,14 +1399,13 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               </div>
             )}
 
-            {/* Search by Code */}
             <form onSubmit={handleManualLookup} className="flex gap-2">
               <div className="relative flex-1">
                 <Search size={15} className="absolute top-1/2 right-3 -translate-y-1/2 t-soft" />
                 <input
                   value={lookupCode}
                   onChange={(e) => setLookupCode(e.target.value)}
-                  placeholder="کد پیگیری (مثلاً TB-1001 یا 1001)"
+                  placeholder="کد پیگیری (مثلاً TB-7F3K2Q)"
                   className="w-full rounded-xl brd bg-[var(--bg-2)] pr-9 pl-3 py-2.5 text-xs font-black t-ink outline-none focus:border-[var(--red)]"
                 />
               </div>
@@ -1317,13 +1418,10 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               </button>
             </form>
 
-            {lookupError && (
-              <p className="text-xs font-bold text-red-400">{lookupError}</p>
-            )}
+            {lookupError && <p className="text-xs font-bold text-red-400">{lookupError}</p>}
 
             <p className="text-[11px] t-soft font-bold leading-6">
-              جستجو با کد، فقط برای سفارش‌هایی کار می‌کند که با همین دستگاه ثبت شده‌اند. اگر سفارش را
-              روی دستگاه دیگری ثبت کرده‌اید، با پشتیبانی تماس بگیرید.
+              جستجو با کد، فقط برای سفارش‌هایی کار می‌کند که با همین دستگاه ثبت شده‌اند. در غیر این صورت با شعبه تماس بگیرید.
             </p>
 
             {lookupResult && (
@@ -1348,7 +1446,6 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               </div>
             )}
 
-            {/* Recent Device Orders */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-black t-ink">سفارش‌های اخیر این دستگاه</h4>

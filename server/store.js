@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { MENU, BRAND } from "../src/data/menuData.js";
+import { MENU, BRAND, DEFAULT_ADDONS, BRANCHES } from "../src/data/menuData.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -79,7 +79,6 @@ const WEAK_PINS = new Set([
 ]);
 
 function isWeakPin(pin) {
-  // "1111", "aaaa", "1234", "password" and friends are refused.
   return WEAK_PINS.has(pin) || /^(\w)\1*$/.test(pin);
 }
 
@@ -103,12 +102,7 @@ function writeInitialPinFile(pin) {
   }
 }
 
-/* Guarantees a real admin PIN exists. Returns true when the
-   database must be written back. */
 function ensureAdminCredentials(db) {
-  // The old hard-coded default is treated like "no PIN at all":
-  // it is replaced with a generated one, and the owner has to set
-  // their own after the first login.
   const hasLegacyDefault = db.adminPinHash ? verifyPin("1234", db.adminPinHash) : false;
   if (db.adminPinHash && !hasLegacyDefault) {
     return false;
@@ -152,6 +146,7 @@ function defaultDb() {
     },
     menuOverrides: {},
     customItems: [],
+    addons: DEFAULT_ADDONS.map((a) => ({ ...a })),
     orders: [],
   };
 }
@@ -180,9 +175,17 @@ export function getDb() {
       dbCache = {
         ...def,
         ...parsed,
-        settings: { ...def.settings, ...(parsed.settings || {}) },
+        settings: {
+          ...def.settings,
+          ...(parsed.settings || {}),
+          hours: { ...def.settings.hours, ...(parsed.settings?.hours || {}) },
+        },
         menuOverrides: parsed.menuOverrides || {},
         customItems: Array.isArray(parsed.customItems) ? parsed.customItems : [],
+        addons:
+          Array.isArray(parsed.addons) && parsed.addons.length > 0
+            ? parsed.addons
+            : def.addons,
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       };
     } catch {
@@ -283,8 +286,24 @@ export function createOrderCode(db) {
   return `TB-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
 }
 
+export function resolveBranch(branchId) {
+  return BRANCHES.find((b) => b.id === branchId) || BRANCHES[0];
+}
+
 export function isBaseMenuItem(id) {
   return ALL_BASE_ITEMS.some((i) => i.id === id);
+}
+
+export function resolveAddon(addonId) {
+  const db = getDb();
+  const list = Array.isArray(db.addons) ? db.addons : DEFAULT_ADDONS;
+  const found = list.find((a) => a.id === addonId);
+  if (!found || found.available === false) return null;
+  return {
+    id: found.id,
+    name: found.name,
+    price: Number(found.price) || 0,
+  };
 }
 
 export function resolveMenuItem(rawId) {
@@ -355,6 +374,17 @@ export function saveFoodImageDataUrl(dataUrl) {
   return saveImageDataUrl(dataUrl, "item");
 }
 
+export function cleanupOrderReceipt(receiptUrl) {
+  if (!receiptUrl || typeof receiptUrl !== "string" || !receiptUrl.startsWith("/uploads/receipt-")) return;
+  const filename = path.basename(receiptUrl);
+  const fullPath = path.join(UPLOADS_DIR, filename);
+  try {
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+  } catch {
+    /* ignore cleanup failure */
+  }
+}
+
 export function cleanupUnusedFoodUpload(imageUrl) {
   if (!imageUrl || typeof imageUrl !== "string" || !imageUrl.startsWith("/uploads/item-")) return;
   const db = getDb();
@@ -373,7 +403,7 @@ export function cleanupUnusedFoodUpload(imageUrl) {
 export const ORDER_STATUS_LABELS = {
   awaiting_payment: "در انتظار تایید فیش",
   confirmed: "تایید شد — در صف آشپزخانه",
-  preparing: "در حال پخت روی آتش",
+  preparing: "در حال پخت روی گریل",
   ready: "آماده تحویل / ارسال",
   completed: "تحویل داده شد",
   cancelled: "لغو شده",
@@ -387,6 +417,8 @@ export function sanitizeOrderForCustomer(order, fullAccess = false) {
   return {
     id: order.id,
     orderCode: order.orderCode,
+    branchId: order.branchId || "central",
+    branchName: order.branchName || BRANCHES[0].shortName,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
     orderType: order.orderType,

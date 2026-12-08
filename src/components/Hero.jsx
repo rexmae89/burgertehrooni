@@ -1,127 +1,135 @@
-import { ArrowDown, Flame } from "lucide-react";
+import { ArrowDown, Flame, MapPin, UtensilsCrossed } from "lucide-react";
 import { useStore } from "../context/StoreContext.jsx";
-
-const STICKERS = [
-  { emoji: "🍔", top: "18%", left: "6%", size: 34, r: "-8deg", d: 0 },
-  { emoji: "🍟", top: "72%", left: "8%", size: 28, r: "10deg", d: 1.2 },
-  { emoji: "🥓", top: "20%", left: "90%", size: 28, r: "6deg", d: 0.6 },
-  { emoji: "🧀", top: "74%", left: "88%", size: 26, r: "-10deg", d: 1.8 },
-];
+import { BRAND, BRANCHES, faNum } from "../data/menuData.js";
+import MatrixRain from "./MatrixRain.jsx";
 
 export default function Hero() {
-  const { theme } = useStore();
-  const matrix = theme === "matrix";
+  const { theme, settings, isOpen } = useStore();
+  const dark = theme === "dark";
+  const openH = settings?.hours?.open ?? BRAND.hours.open;
+  const closeH = settings?.hours?.close ?? BRAND.hours.close;
 
   return (
-    <section id="top" className="relative overflow-hidden bg-dots pt-[72px] pb-4 sm:pt-[82px] sm:pb-8">
-      {STICKERS.map((s, i) => (
-        <span
-          key={i}
-          className={`hero-sticker floaty absolute select-none pointer-events-none hidden sm:block ${
-            matrix ? "opacity-25" : "opacity-60"
-          }`}
-          style={{
-            top: s.top,
-            left: s.left,
-            fontSize: `${s.size}px`,
-            "--r": s.r,
-            animationDelay: `${s.d}s`,
-          }}
-          aria-hidden="true"
-        >
-          {s.emoji}
-        </span>
-      ))}
+    <section
+      id="top"
+      className="relative overflow-hidden bg-dots pt-[84px] pb-8 sm:pt-[96px] sm:pb-12"
+    >
+      <MatrixRain />
+      {/* Warm ambient diner glow */}
+      <div
+        className="absolute -top-24 right-1/4 w-[520px] h-[420px] rounded-full pointer-events-none blur-3xl opacity-35"
+        style={{
+          background:
+            "radial-gradient(circle, color-mix(in srgb, var(--red) 45%, transparent), transparent 70%)",
+        }}
+        aria-hidden="true"
+      />
 
       <div className="max-w-6xl mx-auto px-4 relative">
         <div className="hero-grid items-center">
-          {/* Text content (starts on the right in RTL) */}
-          <div className="hero-text-col text-center md:text-right order-2 md:order-1">
-            {/* Small status badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-black mb-2.5 sm:mb-3 border border-[var(--red)]/40 bg-[var(--red)]/12 text-[var(--red)] select-none backdrop-blur-sm shadow-[0_0_14px_rgba(255,42,59,0.2)]">
-              <span className="w-2 h-2 rounded-full bg-[var(--red)] animate-pulse shadow-[0_0_10px_var(--red)]" />
-              <span className="drop-shadow-[0_0_8px_rgba(255,42,59,0.65)]">
-                طعمی فراتر از{" "}
-                <strong className={matrix ? "text-white text-glow" : "text-[#142850]"}>
-                  ماتریکس
-                </strong>
+          {/* Text Column */}
+          <div className="text-center md:text-right order-2 md:order-1">
+            {/* Brand Heritage Pill */}
+            <div
+              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-black mb-3.5 border border-[var(--red)]/45 bg-[var(--red)]/12 backdrop-blur-md t-red select-none"
+              style={{
+                boxShadow:
+                  "0 0 18px rgba(244, 31, 46, 0.35), inset 0 0 12px rgba(244, 31, 46, 0.14)",
+              }}
+            >
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--red)] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-black ring-1 ring-white/30 animate-pulse" />
               </span>
+              <span className="drop-shadow-[0_0_8px_rgba(244,31,46,0.45)]">{BRAND.slogan}</span>
             </div>
 
             <h1
-              className={`font-black leading-[1.2] text-2xl sm:text-4xl lg:text-[2.75rem] t-ink max-w-xl mx-auto md:mx-0 ${
-                matrix ? "text-glow" : ""
+              className={`font-black leading-[1.22] text-3xl sm:text-4xl lg:text-[2.9rem] t-ink max-w-xl mx-auto md:mx-0 ${
+                dark ? "text-glow" : ""
               }`}
             >
-              اگه روبراه نیستی،
+              برگر دست‌ساز واقعی،
               <br />
-              شاید <span className="t-red">برگر خونت</span> پایینه
-              <span className="t-red"> 🩸</span>
+              با اصالتِ <span className="hl hl-ink">طهرونی برگر</span>
             </h1>
 
-            <p className="mt-2.5 t-soft text-xs sm:text-sm sm:leading-7 max-w-md mx-auto md:mx-0">
-              طهرونی برگر اردبیل — بیف ۱۵۰ گرمی دست‌ساز روی آتش، نان بریوش تازه و سس مخصوص. هر روز ۱۲ تا ۲۴ منتظرتونیم!
+            <p className="mt-3.5 t-soft text-xs sm:text-sm sm:leading-7 max-w-md mx-auto md:mx-0 font-medium">
+              گوشت گوساله ۱۵۰ گرمی دست‌ساز روی گریل، نان رومالی تازه، پنیر گودا و موزارلای ذوب‌شده با سس مخصوص طهرونی و امریکن سس — در دو شعبه فعال اردبیل.
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+            {/* Primary & Secondary CTAs */}
+            <div className="mt-6 flex flex-wrap items-center justify-center md:justify-start gap-2.5">
               <a
                 href="#menu"
-                className="btn-primary rounded-xl px-5 py-2.5 sm:px-6 sm:py-3 font-extrabold flex items-center gap-2 text-xs sm:text-sm shadow-lg shadow-red-500/20"
+                className="btn-primary rounded-2xl px-6 py-3 sm:px-7 sm:py-3.5 font-extrabold flex items-center gap-2 text-xs sm:text-sm"
               >
                 <Flame size={17} />
-                سفارش آنلاین
+                مشاهده منو و سفارش
               </a>
               <a
                 href="#blood"
-                className="btn-ghost rounded-xl px-4 py-2.5 sm:px-5 sm:py-3 font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
+                className="btn-ghost rounded-2xl px-5 py-3 sm:px-5 sm:py-3.5 font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
               >
-                <span>برگرسنج گرسنگی</span>
-                <span>🩸</span>
+                <UtensilsCrossed size={15} />
+                <span>برگرسنج طهرونی</span>
               </a>
             </div>
 
-            {/* Quick stats */}
-            <div className="mt-5 inline-flex items-center justify-center md:justify-start gap-4 sm:gap-6 py-2 px-3.5 rounded-xl border border-[var(--line)] bg-[var(--card)]/60 text-[11px] sm:text-xs font-bold t-soft">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base t-ink font-black">۱۰+</span>
-                <span>برگر امضادار</span>
+            {/* Quick Highlights */}
+            <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3 max-w-md mx-auto md:mx-0">
+              <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)]/75 px-3 py-2.5 text-center">
+                <span className="block text-sm sm:text-base font-black t-ink">۱۵۰ گرم</span>
+                <span className="text-[10px] sm:text-[11px] font-bold t-soft">بیف دست‌ساز</span>
               </div>
-              <span className="w-px h-3.5 bg-[var(--line)]" />
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base t-ink font-black">۱۵۰ گرم</span>
-                <span>بیف دست‌ساز</span>
+              <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)]/75 px-3 py-2.5 text-center">
+                <span className="block text-sm sm:text-base font-black t-red">
+                  {faNum(BRANCHES.length)} شعبه
+                </span>
+                <span className="text-[10px] sm:text-[11px] font-bold t-soft">شهرک آزادی اردبیل</span>
               </div>
-              <span className="w-px h-3.5 bg-[var(--line)]" />
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm sm:text-base t-ink font-black">۱۲–۲۴</span>
-                <span>ساعت کاری</span>
+              <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)]/75 px-3 py-2.5 text-center">
+                <span className="block text-sm sm:text-base font-black t-ink">
+                  {faNum(openH)} تا {faNum(closeH)}
+                </span>
+                <span className="text-[10px] sm:text-[11px] font-bold t-soft">پذیرایی هر روز</span>
               </div>
             </div>
+
+            {/* Mini branch preview strip */}
+            <a
+              href="#contact"
+              className="mt-4 inline-flex items-center gap-2 text-[11px] sm:text-xs font-bold t-soft hover:t-ink transition-colors"
+            >
+              <MapPin size={14} className="t-red shrink-0" />
+              <span>شعبه مرکزی (آذربایجان) و شعبه اکسپرس (میدان حُر)</span>
+            </a>
           </div>
 
-          {/* Burger visual column */}
-          <div className="hero-burger-col order-1 md:order-2 flex justify-center">
+          {/* Hero Burger Visual */}
+          <div className="order-1 md:order-2 flex justify-center">
             <div className="hero-burger-wrap">
               <span className="hero-burger-glow" aria-hidden="true" />
               <img
-                src="/hero-burger.png"
-                alt="برگر امضادار طهرونی برگر"
+                src="/hero-burger.webp"
+                alt="برگر دست‌ساز طهرونی برگر"
                 className="hero-burger-image"
-                width="1254"
-                height="1254"
+                width="720"
+                height="720"
+                fetchPriority="high"
                 draggable={false}
               />
-              <span className="hero-burger-shine" />
+              <span className="hero-burger-shine" aria-hidden="true" />
             </div>
           </div>
         </div>
 
         {/* Scroll cue */}
-        <div className="flex justify-center mt-3 sm:mt-5">
+        <div className="flex justify-center mt-4 sm:mt-6">
           <a
-            href="#blood"
-            className="hero-scroll-cue floaty t-red p-1"
-            aria-label="برو به بخش برگرسنج"
+            href="#menu"
+            className="floaty t-red/80 hover:t-red p-1.5 rounded-full transition-colors"
+            aria-label="رفتن به منو"
           >
             <ArrowDown size={20} />
           </a>

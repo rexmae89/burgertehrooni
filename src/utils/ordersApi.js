@@ -40,7 +40,7 @@ export const ORDER_STATUS_META = {
     badgeClass: "bg-sky-500/15 text-sky-400 border-sky-500/40",
   },
   preparing: {
-    label: "در حال پخت روی آتش",
+    label: "در حال پخت روی گریل",
     step: 2,
     badgeClass: "bg-orange-500/15 text-orange-400 border-orange-500/40",
   },
@@ -197,6 +197,7 @@ export const adminOrdersApi = (params = {}) => {
   const qs = new URLSearchParams();
   if (params.status && params.status !== "all") qs.set("status", params.status);
   if (params.orderType && params.orderType !== "all") qs.set("orderType", params.orderType);
+  if (params.branchId && params.branchId !== "all") qs.set("branchId", params.branchId);
   if (params.q) qs.set("q", params.q);
   const str = qs.toString();
   return requestJson(`/api/admin/orders${str ? `?${str}` : ""}`);
@@ -215,15 +216,14 @@ export const adminCreateMenuItemApi = (payload) =>
   requestJson("/api/admin/menu/items", { method: "POST", body: JSON.stringify(payload) });
 export const adminDeleteMenuItemApi = (id) =>
   requestJson(`/api/admin/menu/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const adminUpdateAddonsApi = (addons) =>
+  requestJson("/api/admin/addons", { method: "PUT", body: JSON.stringify({ addons }) });
 export const adminUpdateSettingsApi = (payload) =>
   requestJson("/api/admin/settings", { method: "PUT", body: JSON.stringify(payload) });
 export const adminChangePinApi = (payload) =>
   requestJson("/api/admin/pin", { method: "POST", body: JSON.stringify(payload) });
 
-/* The uploaded receipt of an order is only served to its owner
-   (tracking token) or to a signed-in admin. */
 export const orderReceiptUrl = (orderCode, token) =>
   `/api/orders/${encodeURIComponent(orderCode)}/receipt${
     token ? `?token=${encodeURIComponent(token)}` : ""
   }`;
-

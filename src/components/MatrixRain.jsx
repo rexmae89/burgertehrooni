@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 
 const BURGERS = [
-  "/items/burger-classic.png",
-  "/items/burger-double-cheese.png",
-  "/items/burger-bacon-mushroom.png",
-  "/items/burger-spicy-chili.png",
+  "/items/burger-classic.webp",
+  "/items/burger-double-cheese.webp",
+  "/items/burger-bacon-mushroom.webp",
+  "/items/burger-spicy-chili.webp",
 ];
 
 export default function MatrixRain({ count = 22 }) {
@@ -13,10 +13,10 @@ export default function MatrixRain({ count = 22 }) {
       Array.from({ length: count }, (_, i) => {
         const src = BURGERS[i % BURGERS.length];
         const left = (i / count) * 96 + (Math.random() * 4 - 2);
-        const size = Math.floor(26 + Math.random() * 22); // 26px to 48px
-        const duration = 7 + Math.random() * 8; // 7s to 15s
-        const delay = -Math.random() * 15; // pre-filled on screen
-        const opacity = 0.14 + Math.random() * 0.14; // subtle watermark feel
+        const size = Math.floor(26 + Math.random() * 22);
+        const duration = 7 + Math.random() * 8;
+        const delay = -Math.random() * 15;
+        const opacity = 0.14 + Math.random() * 0.14;
         const rotate = Math.floor(Math.random() * 360);
         const spinDuration = 10 + Math.random() * 12;
 

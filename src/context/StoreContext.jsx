@@ -1,10 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
-import { MENU, BRAND } from "../data/menuData.js";
+import { MENU, BRAND, DEFAULT_ADDONS, BRANCHES } from "../data/menuData.js";
 import { fetchBootstrap, fetchOrderApi } from "../utils/ordersApi.js";
 
 const StoreContext = createContext(null);
 
-/* Business hours are always evaluated in Tehran, never on the visitor's clock. */
 const TEHRAN_TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Tehran",
   hour: "2-digit",
@@ -28,7 +27,9 @@ function isWithinHours(hours, hourFloat) {
     : hourFloat >= open || hourFloat < close;
 }
 
-const ALL_ITEMS = Object.values(MENU).flatMap((c) => c.items);
+const ALL_ITEMS = Object.values(MENU).flatMap((c) =>
+  c.items.map((it) => ({ ...it, category: c.id }))
+);
 
 function mergeItemWithOverride(base, ov = {}) {
   return {
@@ -66,15 +67,22 @@ export function findItem(id, overrides = {}, customItems = []) {
         return {
           ...merged,
           id,
+          baseId,
           name: `${merged.name} (دبل)`,
           price: merged.doublePrice,
+          isDouble: true,
         };
       }
     }
   }
   const base = findBase(id);
   if (!base) return null;
-  return mergeItemWithOverride(base, overrides[base.id]);
+  return { ...mergeItemWithOverride(base, overrides[base.id]), baseId: base.id, isDouble: false };
+}
+
+export function makeCartKey(id, addonIds = []) {
+  const sorted = [...new Set(addonIds)].sort();
+  return sorted.length > 0 ? `${id}__${sorted.join(",")}` : id;
 }
 
 const DEFAULT_SETTINGS = {
@@ -91,40 +99,63 @@ const DEFAULT_SETTINGS = {
 };
 
 export function StoreProvider({ children }) {
-  /* ---------------- Theme ---------------- */
-  const [theme, setTheme] = useState(() => {
+  /* ---------------- Theme ("dark" = Neon Night Diner | "light" = Classic Cream Diner) ---------------- */
+  const [theme, setTheme] = useState("dark");
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark-diner", theme === "dark");
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0E0D0F" : "#FDF8F2");
     try {
-      return localStorage.getItem("bg-theme") || "matrix";
+      localStorage.setItem("tb-theme", theme);
     } catch {
-      return "matrix";
+      /* ignore */
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(
+    () => setTheme((t) => (t === "light" ? "dark" : "light")),
+    []
+  );
+
+  /* ---------------- Selected Branch ---------------- */
+  const [branchId, setBranchId] = useState(() => {
+    try {
+      const saved = localStorage.getItem("tb-branch");
+      return BRANCHES.some((b) => b.id === saved) ? saved : BRANCHES[0].id;
+    } catch {
+      return BRANCHES[0].id;
     }
   });
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle("matrix", theme === "matrix");
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "matrix" ? "#0D0E11" : "#FFF9F2");
     try {
-      localStorage.setItem("bg-theme", theme);
+      localStorage.setItem("tb-branch", branchId);
     } catch {
-      /* private mode */
+      /* ignore */
     }
-  }, [theme]);
+  }, [branchId]);
 
-  const toggleTheme = useCallback(() => setTheme((t) => (t === "pop" ? "matrix" : "pop")), []);
-
-  /* ---------------- Server bootstrap (menu overrides + custom items + store settings) ---------------- */
+  /* ---------------- Server bootstrap ---------------- */
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [menuOverrides, setMenuOverrides] = useState({});
   const [customItems, setCustomItems] = useState([]);
+  const [addons, setAddons] = useState(DEFAULT_ADDONS);
 
   const refreshBootstrap = useCallback(async () => {
     try {
       const data = await fetchBootstrap();
-      if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+      if (data?.settings) {
+        setSettings((prev) => ({
+          ...prev,
+          ...data.settings,
+          hours: { ...prev.hours, ...(data.settings.hours || {}) },
+        }));
+      }
       if (data?.menuOverrides) setMenuOverrides(data.menuOverrides);
       if (Array.isArray(data?.customItems)) setCustomItems(data.customItems);
+      if (Array.isArray(data?.addons) && data.addons.length > 0) setAddons(data.addons);
     } catch {
       /* offline fallback to defaults */
     }
@@ -140,13 +171,15 @@ export function StoreProvider({ children }) {
   const liveMenu = useMemo(() => {
     const out = {};
     for (const [key, cat] of Object.entries(MENU)) {
-      const baseMapped = cat.items.map((item) =>
-        mergeItemWithOverride(item, menuOverrides[item.id])
-      );
+      const baseMapped = cat.items.map((item) => ({
+        ...mergeItemWithOverride(item, menuOverrides[item.id]),
+        category: key,
+      }));
       const addedForCat = customItems
         .filter((item) => item.category === key)
         .map((item) => ({
           ...mergeItemWithOverride(item, menuOverrides[item.id]),
+          category: key,
           isCustom: true,
         }));
       out[key] = {
@@ -162,10 +195,20 @@ export function StoreProvider({ children }) {
     [menuOverrides, customItems]
   );
 
-  /* ---------------- Tray (cart) ---------------- */
+  /* ---------------- Tray (cart with add-ons support) ---------------- */
   const [tray, setTray] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem("bg-tray") || "[]");
+      const raw = JSON.parse(localStorage.getItem("tb-tray") || "[]");
+      if (!Array.isArray(raw)) return [];
+      return raw.map((row) => {
+        const addonIds = Array.isArray(row.addonIds) ? row.addonIds : [];
+        return {
+          key: row.key || makeCartKey(row.id, addonIds),
+          id: row.id,
+          qty: Math.max(1, Number(row.qty) || 1),
+          addonIds,
+        };
+      });
     } catch {
       return [];
     }
@@ -173,33 +216,35 @@ export function StoreProvider({ children }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem("bg-tray", JSON.stringify(tray));
+      localStorage.setItem("tb-tray", JSON.stringify(tray));
     } catch {
       /* ignore */
     }
   }, [tray]);
 
   const addToTray = useCallback(
-    (id, qty = 1) => {
+    (id, qty = 1, addonIds = []) => {
       const item = findItem(id, menuOverrides, customItems);
       if (item && item.available === false) return;
+      const cleanAddons = [...new Set(Array.isArray(addonIds) ? addonIds : [])];
+      const key = makeCartKey(id, cleanAddons);
       setTray((t) => {
-        const found = t.find((r) => r.id === id);
-        if (found) return t.map((r) => (r.id === id ? { ...r, qty: r.qty + qty } : r));
-        return [...t, { id, qty }];
+        const found = t.find((r) => r.key === key);
+        if (found) return t.map((r) => (r.key === key ? { ...r, qty: r.qty + qty } : r));
+        return [...t, { key, id, qty, addonIds: cleanAddons }];
       });
     },
     [menuOverrides, customItems]
   );
 
-  const removeFromTray = useCallback((id) => {
-    setTray((t) => t.filter((r) => r.id !== id));
+  const removeFromTray = useCallback((key) => {
+    setTray((t) => t.filter((r) => r.key !== key && r.id !== key));
   }, []);
 
-  const changeQty = useCallback((id, delta) => {
+  const changeQty = useCallback((key, delta) => {
     setTray((t) =>
       t
-        .map((r) => (r.id === id ? { ...r, qty: r.qty + delta } : r))
+        .map((r) => (r.key === key || r.id === key ? { ...r, qty: r.qty + delta } : r))
         .filter((r) => r.qty > 0)
     );
   }, []);
@@ -209,20 +254,47 @@ export function StoreProvider({ children }) {
   const trayLines = useMemo(
     () =>
       tray
-        .map((r) => ({ ...r, item: findLiveItem(r.id) }))
-        .filter((r) => r.item),
-    [tray, findLiveItem]
+        .map((r) => {
+          const item = findLiveItem(r.id);
+          if (!item) return null;
+          const resolvedAddons = (r.addonIds || [])
+            .map((aid) => addons.find((a) => a.id === aid && a.available !== false))
+            .filter(Boolean);
+          const addonsPrice = resolvedAddons.reduce((s, a) => s + (a.price || 0), 0);
+          const unitPrice = (item.price || 0) + addonsPrice;
+          return {
+            ...r,
+            item,
+            resolvedAddons,
+            addonsPrice,
+            unitPrice,
+            lineTotal: unitPrice * r.qty,
+          };
+        })
+        .filter(Boolean),
+    [tray, findLiveItem, addons]
   );
+
   const trayCount = useMemo(() => trayLines.reduce((s, r) => s + r.qty, 0), [trayLines]);
   const trayTotal = useMemo(
-    () => trayLines.reduce((s, r) => s + (r.item.price || 0) * r.qty, 0),
+    () => trayLines.reduce((s, r) => s + r.lineTotal, 0),
+    [trayLines]
+  );
+
+  const getItemCountInTray = useCallback(
+    (baseId) =>
+      trayLines
+        .filter((l) => l.item.baseId === baseId || l.id === baseId)
+        .reduce((s, l) => s + l.qty, 0),
     [trayLines]
   );
 
   /* ---------------- Customer Tracked Orders ---------------- */
   const [trackedTokens, setTrackedTokens] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem("bg-my-orders") || "[]");
+      return JSON.parse(
+        localStorage.getItem("tb-my-orders") || localStorage.getItem("bg-my-orders") || "[]"
+      );
     } catch {
       return [];
     }
@@ -231,7 +303,7 @@ export function StoreProvider({ children }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem("bg-my-orders", JSON.stringify(trackedTokens));
+      localStorage.setItem("tb-my-orders", JSON.stringify(trackedTokens));
     } catch {
       /* ignore */
     }
@@ -284,26 +356,37 @@ export function StoreProvider({ children }) {
     return () => clearInterval(id);
   }, [activeOrderCount, refreshTrackedOrders]);
 
-  /* ---------------- Filters ---------------- */
+  /* ---------------- Filters (global search across all categories when query is typed) ---------------- */
   const [category, setCategory] = useState("burgers");
   const [mood, setMood] = useState(null);
   const [query, setQuery] = useState("");
 
+  const handleSetCategory = useCallback((nextCat) => {
+    setCategory(nextCat);
+    setMood(null);
+  }, []);
+
   const filteredItems = useMemo(() => {
-    let items = liveMenu[category]?.items || [];
-    if (mood) items = items.filter((i) => (i.moods || []).includes(mood));
-    if (query.trim()) {
-      const q = query.trim();
+    const q = query.trim();
+    let items = q
+      ? Object.values(liveMenu).flatMap((c) => c.items)
+      : liveMenu[category]?.items || [];
+
+    if (!q && mood) {
+      items = items.filter((i) => (i.moods || []).includes(mood));
+    }
+    if (q) {
       items = items.filter(
         (i) =>
           i.name.includes(q) ||
-          (i.ingredients || []).some((ing) => ing.includes(q))
+          (i.ingredients || []).some((ing) => ing.includes(q)) ||
+          (i.note || "").includes(q)
       );
     }
     return items;
   }, [liveMenu, category, mood, query]);
 
-  /* ---------------- Live open/closed status (Tehran clock, ticks every minute) ---------------- */
+  /* ---------------- Live open/closed status (Tehran clock) ---------------- */
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000);
@@ -319,7 +402,7 @@ export function StoreProvider({ children }) {
   /* ---------------- Sound feedback (Web Audio) ---------------- */
   const [soundOn, setSoundOn] = useState(() => {
     try {
-      return localStorage.getItem("bg-sound") !== "off";
+      return (localStorage.getItem("tb-sound") || localStorage.getItem("bg-sound")) !== "off";
     } catch {
       return true;
     }
@@ -329,7 +412,9 @@ export function StoreProvider({ children }) {
     (type = "pop") => {
       if (!soundOn && type !== "bellForce") return;
       try {
-        const ctx = playSound._ctx || (playSound._ctx = new (window.AudioContext || window.webkitAudioContext)());
+        const ctx =
+          playSound._ctx ||
+          (playSound._ctx = new (window.AudioContext || window.webkitAudioContext)());
         if (ctx.state === "suspended") ctx.resume();
         const t = ctx.currentTime;
 
@@ -388,7 +473,7 @@ export function StoreProvider({ children }) {
     setSoundOn((s) => {
       const next = !s;
       try {
-        localStorage.setItem("bg-sound", next ? "on" : "off");
+        localStorage.setItem("tb-sound", next ? "on" : "off");
       } catch {
         /* ignore */
       }
@@ -399,9 +484,12 @@ export function StoreProvider({ children }) {
   const value = {
     theme,
     toggleTheme,
+    branchId,
+    setBranchId,
     settings,
     menuOverrides,
     customItems,
+    addons,
     liveMenu,
     refreshBootstrap,
     findLiveItem,
@@ -413,13 +501,14 @@ export function StoreProvider({ children }) {
     removeFromTray,
     changeQty,
     clearTray,
+    getItemCountInTray,
     trackedTokens,
     trackedOrders,
     activeOrderCount,
     addTrackedOrder,
     refreshTrackedOrders,
     category,
-    setCategory,
+    setCategory: handleSetCategory,
     mood,
     setMood,
     query,
