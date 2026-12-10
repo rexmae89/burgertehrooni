@@ -43,6 +43,24 @@ function MobileCartBar({ onOpenTray }) {
   );
 }
 
+function PaymentResultBanner() {
+  const params = new URLSearchParams(window.location.search);
+  if (window.location.pathname !== "/payment/result") return null;
+  const status = params.get("status");
+  const code = params.get("code");
+  const messages = {
+    success: `پرداخت شما با موفقیت انجام شد${code ? ` — کد سفارش ${code}` : ""}. سفارش در صف آماده‌سازی است.`,
+    failed: `پرداخت انجام نشد${code ? ` — سفارش ${code} همچنان در انتظار پرداخت است` : ""}. می‌توانید دوباره از بخش پیگیری تلاش کنید.`,
+    unavailable: "درگاه پرداخت آنلاین هنوز فعال نشده است.",
+  };
+  return (
+    <div className="fixed top-20 inset-x-3 z-50 mx-auto max-w-xl rounded-2xl border border-[var(--line)] bg-[var(--bg-2)] p-4 text-center text-sm font-black t-ink shadow-2xl">
+      {messages[status] || messages.unavailable}
+      <a href="/" className="mt-2 block text-xs t-red underline">بازگشت به سایت</a>
+    </div>
+  );
+}
+
 export default function App() {
   const [trayState, setTrayState] = useState({ open: false, tab: "cart" });
   const [selectedItem, setSelectedItem] = useState(null);
@@ -54,6 +72,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-app">
       <Navbar onOpenTray={openTray} />
+      <PaymentResultBanner />
 
       <main className="relative z-[1]">
         <Hero />

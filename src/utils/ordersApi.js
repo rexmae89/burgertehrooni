@@ -175,7 +175,12 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
-export const fetchBootstrap = () => requestJson("/api/bootstrap");
+export const fetchBootstrap = () => requestJson("/api/bootstrap", { cache: "no-store" });
+export const createPaymentApi = (orderCode, trackingToken) =>
+  requestJson("/api/payments/create", {
+    method: "POST",
+    body: JSON.stringify({ orderCode, trackingToken }),
+  });
 export const createOrderApi = (payload) =>
   requestJson("/api/orders", { method: "POST", body: JSON.stringify(payload) });
 export const fetchOrderApi = (code, token) =>
@@ -187,6 +192,22 @@ export const reuploadReceiptApi = (code, payload) =>
     method: "POST",
     body: JSON.stringify(payload),
   });
+
+export const customerRegisterApi = (payload) =>
+  requestJson("/api/auth/register", { method: "POST", body: JSON.stringify(payload) });
+export const customerLoginApi = (payload) =>
+  requestJson("/api/auth/login", { method: "POST", body: JSON.stringify(payload) });
+export const customerLogoutApi = () =>
+  requestJson("/api/auth/logout", { method: "POST" });
+export const customerMeApi = () => requestJson("/api/auth/me");
+export const customerUpdateProfileApi = (payload) =>
+  requestJson("/api/auth/profile", { method: "PATCH", body: JSON.stringify(payload) });
+export const customerChangePasswordApi = (payload) =>
+  requestJson("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+export const customerOrdersApi = () => requestJson("/api/auth/orders");
 
 export const adminLoginApi = (pin) =>
   requestJson("/api/admin/login", { method: "POST", body: JSON.stringify({ pin }) });

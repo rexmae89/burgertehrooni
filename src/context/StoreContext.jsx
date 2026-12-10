@@ -1,6 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react";
 import { MENU, BRAND, DEFAULT_ADDONS, BRANCHES } from "../data/menuData.js";
-import { fetchBootstrap, fetchOrderApi } from "../utils/ordersApi.js";
+import {
+  fetchBootstrap,
+  fetchOrderApi,
+  customerRegisterApi,
+  customerLoginApi,
+  customerLogoutApi,
+  customerMeApi,
+  customerUpdateProfileApi,
+  customerChangePasswordApi,
+  customerOrdersApi,
+} from "../utils/ordersApi.js";
 
 const StoreContext = createContext(null);
 
@@ -95,6 +105,8 @@ const DEFAULT_SETTINGS = {
   cardOwner: "",
   bankName: "",
   allowPayAtLocation: true,
+  onlinePaymentEnabled: false,
+  gatewayProvider: "",
   hours: BRAND.hours,
 };
 
@@ -165,7 +177,13 @@ export function StoreProvider({ children }) {
     refreshBootstrap();
     const onFocus = () => refreshBootstrap();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    // Keep open/closed badge, menu and settings fresh without a reload
+    // (e.g. admin flips storeOpenOverride while a customer is browsing).
+    const id = setInterval(refreshBootstrap, 60_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      clearInterval(id);
+    };
   }, [refreshBootstrap]);
 
   const liveMenu = useMemo(() => {
@@ -300,6 +318,9 @@ export function StoreProvider({ children }) {
     }
   });
   const [trackedOrders, setTrackedOrders] = useState([]);
+  const [customer, setCustomer] = useState(null);
+  const [customerLoading, setCustomerLoading] = useState(true);
+  const [accountOrders, setAccountOrders] = useState([]);
 
   useEffect(() => {
     try {
@@ -320,33 +341,132 @@ export function StoreProvider({ children }) {
     setTrackedOrders((prev) => [order, ...prev.filter((o) => o.orderCode !== order.orderCode)]);
   }, []);
 
+  const refreshAccountOrders = useCallback(async () => {
+    if (!customer) {
+      setAccountOrders([]);
+      return [];
+    }
+    try {
+      const data = await customerOrdersApi();
+      const orders = Array.isArray(data.orders) ? data.orders : [];
+      setAccountOrders(orders);
+      return orders;
+    } catch {
+      return [];
+    }
+  }, [customer]);
+
+  const refreshCustomer = useCallback(async () => {
+    try {
+      const data = await customerMeApi();
+      const nextCustomer = data.authenticated ? data.customer : null;
+      setCustomer(nextCustomer);
+      if (nextCustomer) {
+        const ordersData = await customerOrdersApi().catch(() => ({ orders: [] }));
+        setAccountOrders(Array.isArray(ordersData.orders) ? ordersData.orders : []);
+      } else {
+        setAccountOrders([]);
+      }
+      return nextCustomer;
+    } catch {
+      setCustomer(null);
+      setAccountOrders([]);
+      return null;
+    } finally {
+      setCustomerLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshCustomer();
+  }, [refreshCustomer]);
+
+  const finishCustomerAuth = useCallback(async (data) => {
+    setCustomer(data.customer || null);
+    const ordersData = await customerOrdersApi().catch(() => ({ orders: [] }));
+    setAccountOrders(Array.isArray(ordersData.orders) ? ordersData.orders : []);
+    return data;
+  }, []);
+
+  const registerCustomer = useCallback(
+    async (payload) => {
+      const data = await customerRegisterApi({ ...payload, trackedOrders: trackedTokens });
+      return finishCustomerAuth(data);
+    },
+    [finishCustomerAuth, trackedTokens]
+  );
+
+  const loginCustomer = useCallback(
+    async (payload) => {
+      const data = await customerLoginApi({ ...payload, trackedOrders: trackedTokens });
+      return finishCustomerAuth(data);
+    },
+    [finishCustomerAuth, trackedTokens]
+  );
+
+  const logoutCustomer = useCallback(async () => {
+    const accountCodes = new Set(accountOrders.map((order) => order.orderCode));
+    await customerLogoutApi().catch(() => null);
+    setCustomer(null);
+    setAccountOrders([]);
+    if (accountCodes.size > 0) {
+      setTrackedTokens((prev) => prev.filter((entry) => !accountCodes.has(entry.orderCode)));
+      setTrackedOrders((prev) => prev.filter((order) => !accountCodes.has(order.orderCode)));
+    }
+  }, [accountOrders]);
+
+  const updateCustomerProfile = useCallback(async (payload) => {
+    const data = await customerUpdateProfileApi(payload);
+    setCustomer(data.customer || null);
+    return data;
+  }, []);
+
+  const changeCustomerPassword = useCallback(async (payload) => {
+    const data = await customerChangePasswordApi(payload);
+    setCustomer(data.customer || null);
+    return data;
+  }, []);
+
   const refreshTrackedOrders = useCallback(async () => {
+    const accountPromise = customer
+      ? customerOrdersApi()
+          .then((data) => (Array.isArray(data.orders) ? data.orders : []))
+          .catch(() => null)
+      : Promise.resolve(null);
+
     if (trackedTokens.length === 0) {
       setTrackedOrders([]);
-      return;
+    } else {
+      const results = await Promise.all(
+        trackedTokens.slice(0, 8).map(async (entry) => {
+          try {
+            const data = await fetchOrderApi(entry.orderCode, entry.trackingToken);
+            return data.order;
+          } catch {
+            return null;
+          }
+        })
+      );
+      setTrackedOrders(results.filter(Boolean));
     }
-    const results = await Promise.all(
-      trackedTokens.slice(0, 8).map(async (entry) => {
-        try {
-          const data = await fetchOrderApi(entry.orderCode, entry.trackingToken);
-          return data.order;
-        } catch {
-          return null;
-        }
-      })
-    );
-    setTrackedOrders(results.filter(Boolean));
-  }, [trackedTokens]);
+
+    const nextAccountOrders = await accountPromise;
+    if (nextAccountOrders) setAccountOrders(nextAccountOrders);
+  }, [customer, trackedTokens]);
 
   useEffect(() => {
     refreshTrackedOrders();
   }, [refreshTrackedOrders]);
 
-  const activeOrderCount = useMemo(
-    () =>
-      trackedOrders.filter((o) => !["completed", "cancelled"].includes(o.status)).length,
-    [trackedOrders]
-  );
+  const activeOrderCount = useMemo(() => {
+    const byCode = new Map();
+    [...accountOrders, ...trackedOrders].forEach((order) => {
+      if (order?.orderCode) byCode.set(order.orderCode, order);
+    });
+    return [...byCode.values()].filter(
+      (o) => !["completed", "cancelled"].includes(o.status)
+    ).length;
+  }, [accountOrders, trackedOrders]);
 
   useEffect(() => {
     if (activeOrderCount === 0) return;
@@ -504,6 +624,16 @@ export function StoreProvider({ children }) {
     getItemCountInTray,
     trackedTokens,
     trackedOrders,
+    customer,
+    customerLoading,
+    accountOrders,
+    registerCustomer,
+    loginCustomer,
+    logoutCustomer,
+    updateCustomerProfile,
+    changeCustomerPassword,
+    refreshCustomer,
+    refreshAccountOrders,
     activeOrderCount,
     addTrackedOrder,
     refreshTrackedOrders,

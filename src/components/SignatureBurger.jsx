@@ -20,7 +20,7 @@ const BURGER_LAYERS = [
     name: "نان رومالی تازه و برشته",
     shortName: "نان رومالی بالا",
     emoji: "🥖",
-    pin: { top: "13.5%", left: "62.0%" },
+    pin: { top: "19.0%", left: "63.0%" },
     desc: "نان رومالی نرم و تازه پخت روز، تست‌شده روی گریل داغ برای حفظ گرما و لطافت برگر تا آخرین لقمه.",
     tags: ["پخت روزانه", "تست‌شده روی گریل", "بافت لطیف"],
     highlight: "سبک و خوش‌عطر بدون خیس‌شدن در برابر سس و آب‌گوشت",
@@ -30,7 +30,7 @@ const BURGER_LAYERS = [
     name: "امریکن سس و ژامبون/پپرونی ۹۰٪",
     shortName: "امریکن سس و پپرونی",
     emoji: "🥓",
-    pin: { top: "35.5%", left: "34.0%" },
+    pin: { top: "37.5%", left: "36.0%" },
     desc: "امریکن سس و سس مخصوص طهرونی در کنار ورقه‌های ژامبون و پپرونی گوشت ۹۰٪ ممتاز.",
     tags: ["فرمول اختصاصی طهرونی", "گوشت ۹۰٪ ممتاز", "خوش‌عطر"],
     highlight: "تعادل فوق‌العاده میان طعم سس دست‌ساز و عطر دودی",
@@ -40,7 +40,7 @@ const BURGER_LAYERS = [
     name: "قارچ تازه و پیاز کاراملی",
     shortName: "قارچ و پیاز کاراملی",
     emoji: "🍄",
-    pin: { top: "47.0%", left: "62.0%" },
+    pin: { top: "48.5%", left: "59.0%" },
     desc: "قارچ اسلایس‌شدهٔ مزه‌دار در کنار پیاز کاراملی ملایم برای عمق‌بخشی به طعم گوشت گریل‌شده.",
     tags: ["قارچ تازه", "تفت‌داده شده", "طعم عمیق"],
     highlight: "بافت نرم و آبدار که طعم گوشت را دوچندان می‌کند",
@@ -50,7 +50,7 @@ const BURGER_LAYERS = [
     name: "پنیر گودا و موزارلای ذوب‌شده",
     shortName: "پنیر گودا کش‌دار",
     emoji: "🧀",
-    pin: { top: "56.5%", left: "38.0%" },
+    pin: { top: "59.0%", left: "37.0%" },
     desc: "ورق پنیر گودای اصیل که روی گوشت داغ و زیر حرارت گریل به‌صورت یکنواخت ذوب می‌شود.",
     tags: ["پنیر گودا اصیل", "ذوب روی گریل", "خامه‌ای و کش‌دار"],
     highlight: "لایه‌ای گرم و طلایی که همه طعم‌ها را به هم پیوند می‌دهد",
@@ -60,7 +60,7 @@ const BURGER_LAYERS = [
     name: "بیف دست‌ساز ۱۵۰ گرمی گوشت گوساله",
     shortName: "بیف ۱۵۰ گرمی",
     emoji: "🥩",
-    pin: { top: "66.5%", left: "61.5%" },
+    pin: { top: "69.5%", left: "61.0%" },
     desc: "۱۵۰ گرم گوشت گوساله تازهٔ دست‌ساز که هر روز آماده و روی گریل آتشین با پوسته کاراملی و مغز آبدار پخته می‌شود.",
     tags: ["۱۵۰ گرم خالص", "دست‌ساز روزانه", "گریل داغ"],
     highlight: "پوسته ترد و برشته با مغز کاملاً آبدار و خوش‌طعم",
@@ -70,7 +70,7 @@ const BURGER_LAYERS = [
     name: "سبزیجات تازه و ترد",
     shortName: "سبزیجات تازه",
     emoji: "🥬",
-    pin: { top: "78.5%", left: "35.0%" },
+    pin: { top: "78.0%", left: "36.0%" },
     desc: "کاهو تازه و ترد، گوجه و خیارشور برای ایجاد طراوت و تعادل در کنار گوشت و پنیر.",
     tags: ["کاهو ترد", "خرید روزانه", "تازه و باطراوت"],
     highlight: "خنکی و تردی دلنشین در هر گاز",
@@ -80,7 +80,7 @@ const BURGER_LAYERS = [
     name: "نان رومالی زیرین",
     shortName: "نان رومالی پایین",
     emoji: "🍞",
-    pin: { top: "89.5%", left: "50.0%" },
+    pin: { top: "90.5%", left: "50.0%" },
     desc: "پایه مستحکم نان رومالی که با تست ملایم، ساختار برگر را تا آخرین لقمه حفظ می‌کند.",
     tags: ["تست ملایم", "پایه مقاوم", "حفظ بافت برگر"],
     highlight: "تکیه‌گاه استوار سس‌ها و عصاره گرم گوشت",
@@ -125,6 +125,8 @@ export default function SignatureBurger() {
   );
   const [playNonce, setPlayNonce] = useState(0);
   const [webpReady, setWebpReady] = useState(false);
+  const [webpSrc, setWebpSrc] = useState("/anatomy-burger-explode.webp");
+  const webpBlobRef = useRef(null);
 
   const chipsContainerRef = useRef(null);
   const chipsDidMountRef = useRef(false);
@@ -190,6 +192,36 @@ export default function SignatureBurger() {
     return () => obs.disconnect();
   }, []);
 
+  // Preload the explosion asset well before the section scrolls into view,
+  // so slow connections don't miss the animation window.
+  useEffect(() => {
+    if (reducedMotion) return;
+    const t = setTimeout(() => {
+      if (useWebpFallback) {
+        // Fetch the animated WebP once and keep it as a blob, so every
+        // play/replay starts instantly from memory with a fresh object URL
+        // (a plain URL would either reuse a finished animation timeline or
+        // need a network reload that can miss the animation window).
+        fetch("/anatomy-burger-explode.webp")
+          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch failed"))))
+          .then((blob) => {
+            webpBlobRef.current = blob;
+            setWebpSrc(URL.createObjectURL(blob));
+          })
+          .catch(() => {
+            const img = new Image();
+            img.src = "/anatomy-burger-explode.webp";
+          });
+      } else {
+        const vid = document.createElement("video");
+        vid.preload = "auto";
+        vid.muted = true;
+        vid.src = "/anatomy-burger-explode.webm";
+      }
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [reducedMotion, useWebpFallback]);
+
   useEffect(() => {
     if (!inView || reducedMotion) return;
     if (animPhase === "idle") {
@@ -206,7 +238,7 @@ export default function SignatureBurger() {
         const t = setTimeout(finishExplosion, EXPLODE_DURATION_MS);
         settleTimersRef.current.push(t);
       } else {
-        const safety = setTimeout(finishExplosion, EXPLODE_DURATION_MS + 1800);
+        const safety = setTimeout(finishExplosion, EXPLODE_DURATION_MS + 8000);
         settleTimersRef.current.push(safety);
       }
       return clearSettleTimers;
@@ -229,7 +261,7 @@ export default function SignatureBurger() {
       }
     }
 
-    const safety = setTimeout(finishExplosion, EXPLODE_DURATION_MS + 900);
+    const safety = setTimeout(finishExplosion, EXPLODE_DURATION_MS + 2500);
     settleTimersRef.current.push(safety);
     return clearSettleTimers;
   }, [animPhase, playNonce, useWebpFallback, webpReady, finishExplosion, clearSettleTimers]);
@@ -238,6 +270,9 @@ export default function SignatureBurger() {
     if (reducedMotion) return;
     clearSettleTimers();
     setWebpReady(false);
+    if (webpBlobRef.current) {
+      setWebpSrc(URL.createObjectURL(webpBlobRef.current));
+    }
     setPlayNonce((n) => n + 1);
     setAnimPhase("playing");
   }, [reducedMotion, clearSettleTimers]);
@@ -444,7 +479,7 @@ export default function SignatureBurger() {
                   alt="کالبدشکافی برگر طهرونی"
                   width="736"
                   height="640"
-                  className={`w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] relative z-10 ${
+                  className={`w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] relative z-10 transition-opacity duration-300 ease-out ${
                     showPins ? "opacity-100" : "opacity-0"
                   }`}
                   draggable={false}
@@ -460,7 +495,7 @@ export default function SignatureBurger() {
                         aria-hidden="true"
                         width="736"
                         height="640"
-                        className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none ${
+                        className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none transition-opacity duration-300 ease-out ${
                           animPhase === "idle" || (animPhase === "playing" && !webpReady)
                             ? "opacity-100"
                             : "opacity-0"
@@ -470,14 +505,20 @@ export default function SignatureBurger() {
                       {animPhase !== "idle" && (
                         <img
                           key={`webp-explode-${playNonce}`}
-                          src={`/anatomy-burger-explode.webp${playNonce ? `?r=${playNonce}` : ""}`}
-                          loading="lazy" decoding="async"
+                          src={webpSrc}
+                          loading="eager" fetchPriority="high" decoding="async"
                           alt="انیمیشن کالبدشکافی برگر"
                           width="736"
                           height="640"
                           onLoad={() => setWebpReady(true)}
-                          onError={finishExplosion}
-                          className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none ${
+                          onError={() => {
+                            if (webpSrc.startsWith("blob:")) {
+                              setWebpSrc(`/anatomy-burger-explode.webp?r=${playNonce}`);
+                            } else {
+                              finishExplosion();
+                            }
+                          }}
+                          className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none transition-opacity duration-300 ease-out ${
                             animPhase === "crossfading" || !webpReady ? "opacity-0" : "opacity-100"
                           }`}
                           draggable={false}
@@ -500,7 +541,7 @@ export default function SignatureBurger() {
                         setWebpReady(false);
                         setUseWebpFallback(true);
                       }}
-                      className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none ${
+                      className={`absolute inset-0 w-full h-full object-contain filter drop-shadow-[0_16px_28px_rgba(0,0,0,0.35)] z-10 pointer-events-none transition-opacity duration-300 ease-out ${
                         animPhase === "crossfading" ? "opacity-0" : "opacity-100"
                       }`}
                     />
@@ -519,8 +560,8 @@ export default function SignatureBurger() {
                       className={`absolute z-30 -translate-x-1/2 -translate-y-1/2 p-1.5 group focus:outline-none transition-all duration-300 ${
                         showPins
                           ? isSelected
-                            ? "opacity-100 scale-115 z-40"
-                            : "opacity-80 hover:opacity-100 scale-100 hover:scale-110"
+                            ? "opacity-100 scale-110 z-40"
+                            : "opacity-90 hover:opacity-100 scale-100 hover:scale-110"
                           : "opacity-0 scale-75 pointer-events-none"
                       }`}
                       aria-label={layer.name}
@@ -528,16 +569,29 @@ export default function SignatureBurger() {
                     >
                       <span className="relative block">
                         {isSelected && (
-                          <span className="absolute -inset-1.5 rounded-full bg-[var(--red)]/30 animate-ping" />
+                          <span
+                            className="absolute -inset-2 rounded-full bg-[var(--red)]/25 animate-ping"
+                            style={{ animationDuration: "1.6s" }}
+                          />
                         )}
+                        {/* Brand stamp pin: dashed outer ring like the bun stamp,
+                            dark glass disc, cream numeral; selected fills red. */}
                         <span
-                          className={`relative w-[18px] h-[18px] sm:w-5 sm:h-5 rounded-full flex items-center justify-center font-extrabold text-[9px] sm:text-[10px] leading-none border-[1.5px] transition-all ${
+                          className={`relative block rounded-full border border-dashed p-[2.5px] transition-all duration-300 ${
                             isSelected
-                              ? "bg-[var(--red)] text-white border-white shadow-[0_0_10px_var(--red)]"
-                              : "bg-[var(--card)]/90 text-[var(--ink)] border-[var(--red)]/55 shadow-sm backdrop-blur-md"
+                              ? "border-[#ffd9a8]/90 rotate-[-8deg]"
+                              : "border-[var(--red)]/45 group-hover:border-[var(--red)]/80"
                           }`}
                         >
-                          {faNum(idx + 1)}
+                          <span
+                            className={`w-[19px] h-[19px] sm:w-[21px] sm:h-[21px] rounded-full flex items-center justify-center font-black text-[10px] sm:text-[11px] leading-none transition-all duration-300 ${
+                              isSelected
+                                ? "bg-gradient-to-b from-[#ff3547] to-[#c40f1e] text-white shadow-[0_0_14px_rgba(244,31,46,0.75),inset_0_1px_0_rgba(255,255,255,0.35)]"
+                                : "bg-[#180d10]/75 text-[#ffe9d6] shadow-[inset_0_0_0_1px_rgba(255,233,214,0.22),0_2px_8px_rgba(0,0,0,0.45)] backdrop-blur-md group-hover:bg-[#2a1216]/85"
+                            }`}
+                          >
+                            {faNum(idx + 1)}
+                          </span>
                         </span>
                       </span>
                     </button>

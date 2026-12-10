@@ -130,6 +130,7 @@ function defaultDb() {
   return {
     nextOrderSeq: 1001,
     authSecret: crypto.randomBytes(32).toString("hex"),
+    customerAuthSecret: crypto.randomBytes(32).toString("hex"),
     adminPinHash: null,
     mustChangePin: true,
     settings: {
@@ -142,11 +143,14 @@ function defaultDb() {
       cardOwner: "",
       bankName: "",
       allowPayAtLocation: true,
+      onlinePaymentEnabled: false,
+      gatewayProvider: "",
       hours: BRAND.hours,
     },
     menuOverrides: {},
     customItems: [],
     addons: DEFAULT_ADDONS.map((a) => ({ ...a })),
+    users: [],
     orders: [],
   };
 }
@@ -186,8 +190,10 @@ export function getDb() {
           Array.isArray(parsed.addons) && parsed.addons.length > 0
             ? parsed.addons
             : def.addons,
+        users: Array.isArray(parsed.users) ? parsed.users : [],
         orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       };
+      if (!parsed.customerAuthSecret || !Array.isArray(parsed.users)) needsWrite = true;
     } catch {
       dbCache = defaultDb();
       needsWrite = true;
@@ -270,6 +276,142 @@ export function setAdminPin(newPin) {
   db.authSecret = crypto.randomBytes(32).toString("hex");
   db.mustChangePin = false;
   return saveDb();
+}
+
+/* ---------------- Customer accounts (optional, phone + password) ---------------- */
+
+export function normalizePhone(phone) {
+  let clean = normalizeDigits(String(phone || "")).replace(/[^\d+]/g, "");
+  if (clean.startsWith("+98")) clean = `0${clean.slice(3)}`;
+  else if (clean.startsWith("0098")) clean = `0${clean.slice(4)}`;
+  else if (/^98\d{10}$/.test(clean)) clean = `0${clean.slice(2)}`;
+  return clean.replace(/\D/g, "");
+}
+
+export function isValidMobilePhone(phone) {
+  return /^09\d{9}$/.test(normalizePhone(phone));
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const clean = normalizeDigits(String(password ?? ""));
+  const hash = crypto.scryptSync(clean, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(":")) return false;
+  const [salt, keyHex] = storedHash.split(":");
+  const clean = normalizeDigits(String(password ?? ""));
+  const derived = crypto.scryptSync(clean, salt, 64);
+  const keyBuf = Buffer.from(keyHex, "hex");
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export function validateCustomerPassword(password) {
+  const clean = normalizeDigits(String(password ?? ""));
+  if (clean.length < 6 || clean.length > 64) {
+    throw Object.assign(new Error("رمز عبور باید حداقل ۶ کاراکتر باشد."), { status: 400 });
+  }
+  if (/^(.)\1+$/.test(clean) || ["123456", "654321", "password", "qwerty"].includes(clean.toLowerCase())) {
+    throw Object.assign(new Error("این رمز بیش از حد ساده است؛ رمز دیگری انتخاب کنید."), {
+      status: 400,
+    });
+  }
+  return clean;
+}
+
+export function sanitizeCustomer(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    name: user.name || "",
+    phone: user.phone || "",
+    address: user.address || "",
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+export function findCustomerByPhone(phone) {
+  const db = getDb();
+  const clean = normalizePhone(phone);
+  return (db.users || []).find((u) => u.phone === clean) || null;
+}
+
+export function findCustomerById(id) {
+  const db = getDb();
+  return (db.users || []).find((u) => u.id === id) || null;
+}
+
+export function createCustomer({ name, phone, password, address = "" }) {
+  const db = getDb();
+  if (!Array.isArray(db.users)) db.users = [];
+  const now = new Date().toISOString();
+  const user = {
+    id: crypto.randomUUID(),
+    name: String(name || "").trim().slice(0, 60),
+    phone: normalizePhone(phone),
+    passwordHash: hashPassword(password),
+    address: String(address || "").trim().slice(0, 260),
+    tokenVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.users.push(user);
+  return user;
+}
+
+export function createCustomerToken(user) {
+  const db = getDb();
+  const payload = Buffer.from(
+    JSON.stringify({
+      role: "customer",
+      sub: user.id,
+      tokenVersion: user.tokenVersion || 1,
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    })
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", db.customerAuthSecret)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifyCustomerToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const db = getDb();
+  if (!db.customerAuthSecret) return null;
+  const expected = crypto
+    .createHmac("sha256", db.customerAuthSecret)
+    .update(payload)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (data.role !== "customer" || typeof data.exp !== "number" || data.exp <= Date.now()) {
+      return null;
+    }
+    const user = findCustomerById(data.sub);
+    if (!user || (user.tokenVersion || 1) !== data.tokenVersion) return null;
+    return user;
+  } catch {
+    return null;
+  }
+}
+
+export function setCustomerPassword(user, newPassword) {
+  user.passwordHash = hashPassword(newPassword);
+  user.tokenVersion = (user.tokenVersion || 1) + 1;
+  user.updatedAt = new Date().toISOString();
 }
 
 const ORDER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

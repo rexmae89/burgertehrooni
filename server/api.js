@@ -8,6 +8,16 @@ import {
   createAdminToken,
   verifyAdminToken,
   setAdminPin,
+  normalizePhone,
+  isValidMobilePhone,
+  validateCustomerPassword,
+  verifyPassword,
+  sanitizeCustomer,
+  findCustomerByPhone,
+  createCustomer,
+  createCustomerToken,
+  verifyCustomerToken,
+  setCustomerPassword,
   createOrderCode,
   resolveBranch,
   resolveAddon,
@@ -93,6 +103,41 @@ function adminCookieHeader(req, token, maxAgeSeconds) {
   return parts.join("; ");
 }
 
+function customerCookieHeader(req, token, maxAgeSeconds) {
+  const parts = [
+    `tb_customer_token=${encodeURIComponent(token)}`,
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Lax",
+    `Max-Age=${maxAgeSeconds}`,
+  ];
+  if (isSecureRequest(req)) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function getCustomer(req) {
+  const cookies = parseCookies(req);
+  return verifyCustomerToken(cookies.tb_customer_token || null);
+}
+
+function attachTrackedOrdersToCustomer(user, trackedOrders) {
+  if (!user || !Array.isArray(trackedOrders)) return 0;
+  const db = getDb();
+  let attached = 0;
+  for (const entry of trackedOrders.slice(0, 12)) {
+    const code = String(entry?.orderCode || "").trim().toUpperCase();
+    const token = String(entry?.trackingToken || "");
+    if (!code || !token) continue;
+    const order = db.orders.find((o) => o.orderCode === code);
+    if (!order || !tokenMatches(token, order.trackingToken)) continue;
+    if (!order.userId) {
+      order.userId = user.id;
+      attached += 1;
+    }
+  }
+  return attached;
+}
+
 function isSameOriginRequest(req) {
   const site = String(req.headers["sec-fetch-site"] || "").toLowerCase();
   if (site && site !== "same-origin" && site !== "none") return false;
@@ -119,6 +164,8 @@ function tokenMatches(candidate, expected) {
 }
 
 const LOGIN_LIMIT = { windowMs: 10 * 60_000, max: 8 };
+const CUSTOMER_LOGIN_LIMIT = { windowMs: 10 * 60_000, max: 8 };
+const CUSTOMER_REGISTER_LIMIT = { windowMs: 10 * 60_000, max: 5 };
 const ORDER_LIMIT = { windowMs: 10 * 60_000, max: 20 };
 const LOOKUP_LIMIT = { windowMs: 5 * 60_000, max: 25 };
 
@@ -191,6 +238,8 @@ function publicSettings(settings) {
     cardOwner: settings.cardOwner,
     bankName: settings.bankName,
     allowPayAtLocation: settings.allowPayAtLocation,
+    onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
+    gatewayProvider: settings.gatewayProvider || "",
     hours: settings.hours,
   };
 }
@@ -320,6 +369,154 @@ export async function handleApiRequest(req, res) {
       );
     }
 
+    // Customer accounts (optional; guest ordering remains available)
+    if (method === "POST" && pathname === "/api/auth/register") {
+      const body = await readJsonBody(req, 64 * 1024);
+      const phone = normalizePhone(body.phone || "");
+      const rate = hit(`customer-register:${clientIp(req)}:${phone}`, CUSTOMER_REGISTER_LIMIT);
+      if (!rate.allowed) {
+        return tooManyRequests(
+          res,
+          rate,
+          "تلاش‌های ثبت‌نام بیش از حد مجاز است. ده دقیقه بعد دوباره تلاش کنید."
+        );
+      }
+      const name = String(body.name || "").trim().slice(0, 60);
+      if (name.length < 2) {
+        return sendJson(res, 400, { error: "لطفاً نام خود را وارد کنید." }), true;
+      }
+      if (!isValidMobilePhone(phone)) {
+        return (
+          sendJson(res, 400, { error: "لطفاً شماره موبایل ۱۱ رقمی معتبر وارد کنید." }), true
+        );
+      }
+      const password = validateCustomerPassword(body.password || "");
+      if (findCustomerByPhone(phone)) {
+        return (
+          sendJson(res, 409, {
+            error: "با این شماره موبایل قبلاً حساب ساخته شده است؛ وارد حساب شوید.",
+            code: "PHONE_ALREADY_REGISTERED",
+          }),
+          true
+        );
+      }
+      const user = createCustomer({
+        name,
+        phone,
+        password,
+        address: body.address || "",
+      });
+      const attachedOrders = attachTrackedOrdersToCustomer(user, body.trackedOrders);
+      await saveDb();
+      const token = createCustomerToken(user);
+      return (
+        sendJson(
+          res,
+          201,
+          { ok: true, customer: sanitizeCustomer(user), attachedOrders },
+          { "Set-Cookie": customerCookieHeader(req, token, 30 * 24 * 3600) }
+        ),
+        true
+      );
+    }
+
+    if (method === "POST" && pathname === "/api/auth/login") {
+      const body = await readJsonBody(req, 64 * 1024);
+      const phone = normalizePhone(body.phone || "");
+      const loginKey = `customer-login:${clientIp(req)}:${phone}`;
+      const rate = hit(loginKey, CUSTOMER_LOGIN_LIMIT);
+      if (!rate.allowed) {
+        return tooManyRequests(
+          res,
+          rate,
+          "تلاش‌های ورود بیش از حد مجاز است. ده دقیقه بعد دوباره تلاش کنید."
+        );
+      }
+      const user = findCustomerByPhone(phone);
+      if (!user || !verifyPassword(body.password || "", user.passwordHash)) {
+        return sendJson(res, 401, { error: "شماره موبایل یا رمز عبور اشتباه است." }), true;
+      }
+      resetRateLimit(loginKey);
+      const attachedOrders = attachTrackedOrdersToCustomer(user, body.trackedOrders);
+      if (attachedOrders > 0) await saveDb();
+      const token = createCustomerToken(user);
+      return (
+        sendJson(
+          res,
+          200,
+          { ok: true, customer: sanitizeCustomer(user), attachedOrders },
+          { "Set-Cookie": customerCookieHeader(req, token, 30 * 24 * 3600) }
+        ),
+        true
+      );
+    }
+
+    if (method === "POST" && pathname === "/api/auth/logout") {
+      return (
+        sendJson(res, 200, { ok: true }, { "Set-Cookie": customerCookieHeader(req, "", 0) }),
+        true
+      );
+    }
+
+    if (method === "GET" && pathname === "/api/auth/me") {
+      const user = getCustomer(req);
+      return (
+        sendJson(res, 200, {
+          authenticated: Boolean(user),
+          customer: sanitizeCustomer(user),
+        }),
+        true
+      );
+    }
+
+    if (method === "PATCH" && pathname === "/api/auth/profile") {
+      const user = getCustomer(req);
+      if (!user) return sendJson(res, 401, { error: "لطفاً وارد حساب شوید." }), true;
+      const body = await readJsonBody(req, 64 * 1024);
+      const name = String(body.name ?? user.name ?? "").trim().slice(0, 60);
+      if (name.length < 2) {
+        return sendJson(res, 400, { error: "لطفاً نام خود را وارد کنید." }), true;
+      }
+      user.name = name;
+      user.address = String(body.address ?? user.address ?? "").trim().slice(0, 260);
+      user.updatedAt = new Date().toISOString();
+      await saveDb();
+      return sendJson(res, 200, { ok: true, customer: sanitizeCustomer(user) }), true;
+    }
+
+    if (method === "POST" && pathname === "/api/auth/change-password") {
+      const user = getCustomer(req);
+      if (!user) return sendJson(res, 401, { error: "لطفاً وارد حساب شوید." }), true;
+      const body = await readJsonBody(req, 64 * 1024);
+      if (!verifyPassword(body.currentPassword || "", user.passwordHash)) {
+        return sendJson(res, 400, { error: "رمز فعلی درست نیست." }), true;
+      }
+      const password = validateCustomerPassword(body.newPassword || "");
+      setCustomerPassword(user, password);
+      await saveDb();
+      const token = createCustomerToken(user);
+      return (
+        sendJson(
+          res,
+          200,
+          { ok: true, customer: sanitizeCustomer(user) },
+          { "Set-Cookie": customerCookieHeader(req, token, 30 * 24 * 3600) }
+        ),
+        true
+      );
+    }
+
+    if (method === "GET" && pathname === "/api/auth/orders") {
+      const user = getCustomer(req);
+      if (!user) return sendJson(res, 401, { error: "لطفاً وارد حساب شوید." }), true;
+      const db = getDb();
+      const orders = db.orders
+        .filter((order) => order.userId === user.id)
+        .slice(0, 50)
+        .map((order) => sanitizeOrderForCustomer(order, true));
+      return sendJson(res, 200, { orders }), true;
+    }
+
     // Create new order
     if (method === "POST" && pathname === "/api/orders") {
       const rate = hit(`order:${clientIp(req)}`, ORDER_LIMIT);
@@ -353,11 +550,12 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 400, { error: "نوع سفارش نامعتبر است." }), true;
       }
 
+      const customer = getCustomer(req);
       const branch = resolveBranch(body.branchId);
       const tableNumber = normalizeDigits(body.tableNumber || "").trim().slice(0, 12);
-      const customerName = String(body.customerName || "").trim().slice(0, 60);
-      const customerPhone = normalizeDigits(body.customerPhone || "").replace(/[\s-]+/g, "").slice(0, 20);
-      const address = String(body.address || "").trim().slice(0, 260);
+      const customerName = String(body.customerName || customer?.name || "").trim().slice(0, 60);
+      const customerPhone = normalizePhone(body.customerPhone || customer?.phone || "").slice(0, 20);
+      const address = String(body.address || customer?.address || "").trim().slice(0, 260);
       const pickupTime = String(body.pickupTime || "فوری (حدود ۲۵ دقیقه)").trim().slice(0, 40);
       const notes = String(body.notes || "").trim().slice(0, 300);
 
@@ -438,7 +636,12 @@ export async function handleApiRequest(req, res) {
         });
       }
 
-      const paymentMethod = body.paymentMethod === "pay_at_location" ? "pay_at_location" : "card_to_card";
+      const paymentMethod = ["pay_at_location", "online_gateway"].includes(body.paymentMethod)
+        ? body.paymentMethod
+        : "card_to_card";
+      if (paymentMethod === "online_gateway" && !db.settings.onlinePaymentEnabled) {
+        return sendJson(res, 400, { error: "پرداخت آنلاین هنوز فعال نشده است.", code: "GATEWAY_NOT_CONFIGURED" }), true;
+      }
       if (paymentMethod === "pay_at_location" && !db.settings.allowPayAtLocation) {
         return sendJson(res, 400, { error: "در حال حاضر فقط پرداخت کارت‌به‌کارت فعال است." }), true;
       }
@@ -476,14 +679,19 @@ export async function handleApiRequest(req, res) {
       const now = new Date().toISOString();
       const orderCode = createOrderCode(db);
       const trackingToken = crypto.randomBytes(12).toString("hex");
-      const initialStatus = paymentMethod === "card_to_card" ? "awaiting_payment" : "confirmed";
+      const initialStatus = paymentMethod === "pay_at_location" ? "confirmed" : "awaiting_payment";
       const initialPaymentStatus =
-        paymentMethod === "card_to_card" ? "pending_verification" : "pay_on_delivery";
+        paymentMethod === "card_to_card"
+          ? "pending_verification"
+          : paymentMethod === "online_gateway"
+            ? "pending_payment"
+            : "pay_on_delivery";
 
       const order = {
         id: crypto.randomUUID(),
         orderCode,
         trackingToken,
+        userId: customer?.id || null,
         branchId: branch.id,
         branchName: branch.shortName,
         createdAt: now,
@@ -515,6 +723,19 @@ export async function handleApiRequest(req, res) {
         ],
       };
 
+      if (customer) {
+        let profileChanged = false;
+        if (customerName && customer.name !== customerName) {
+          customer.name = customerName;
+          profileChanged = true;
+        }
+        if (orderType === "delivery" && address && customer.address !== address) {
+          customer.address = address;
+          profileChanged = true;
+        }
+        if (profileChanged) customer.updatedAt = now;
+      }
+
       db.orders.unshift(order);
       await saveDb();
 
@@ -540,7 +761,11 @@ export async function handleApiRequest(req, res) {
         return true;
       }
       const token = urlObj.searchParams.get("token");
-      const fullAccess = isAdminAuthenticated(req) || tokenMatches(token, order.trackingToken);
+      const customer = getCustomer(req);
+      const fullAccess =
+        isAdminAuthenticated(req) ||
+        tokenMatches(token, order.trackingToken) ||
+        Boolean(customer && order.userId === customer.id);
       if (!fullAccess) {
         sendJson(res, 403, {
           error:
@@ -560,9 +785,11 @@ export async function handleApiRequest(req, res) {
         sendJson(res, 404, { error: "سفارش پیدا نشد." });
         return true;
       }
+      const customer = getCustomer(req);
       const allowed =
         isAdminAuthenticated(req) ||
-        tokenMatches(urlObj.searchParams.get("token"), order.trackingToken);
+        tokenMatches(urlObj.searchParams.get("token"), order.trackingToken) ||
+        Boolean(customer && order.userId === customer.id);
       if (!allowed) {
         sendJson(res, 403, { error: "دسترسی به تصویر فیش مجاز نیست." });
         return true;
@@ -587,7 +814,11 @@ export async function handleApiRequest(req, res) {
         return sendJson(res, 404, { error: "سفارش پیدا نشد." }), true;
       }
       const body = await readJsonBody(req);
-      if (!tokenMatches(body.trackingToken, order.trackingToken)) {
+      const customer = getCustomer(req);
+      const allowed =
+        tokenMatches(body.trackingToken, order.trackingToken) ||
+        Boolean(customer && order.userId === customer.id);
+      if (!allowed) {
         return sendJson(res, 403, { error: "دسترسی مجاز نیست." }), true;
       }
       const receiptRefCode = normalizeDigits(body.receiptRefCode || "").trim().slice(0, 32);
@@ -619,6 +850,90 @@ export async function handleApiRequest(req, res) {
       await saveDb();
       broadcastAdminEvent("order:updated", { order });
       return sendJson(res, 200, { order }), true;
+    }
+
+
+    // Online payment gateway (infrastructure; disabled until configured).
+    // See cloudflare/PAYMENT_GATEWAY.md. Adapter interface:
+    //   createPayment({ amount, orderCode, callbackUrl, mobile }) -> { redirectUrl, authority }
+    //   verifyPayment({ authority, amount, params }) -> { ok, refId }
+    const gatewayAdapter = () => {
+      if (!db.settings.onlinePaymentEnabled || !db.settings.gatewayProvider) return null;
+      if (!process.env.GATEWAY_MERCHANT_ID) return null;
+      // TODO(gateway): return the real adapter for db.settings.gatewayProvider.
+      return null;
+    };
+    if (!Array.isArray(db.payments)) db.payments = [];
+
+    if (method === "POST" && pathname === "/api/payments/create") {
+      const body = await readJsonBody(req);
+      const order = findOrderByCode(String(body.orderCode || ""));
+      const customer = getCustomer(req);
+      const owns = order && (tokenMatches(body.trackingToken, order.trackingToken) ||
+        Boolean(customer && order.userId === customer.id));
+      if (!order || !owns) return sendJson(res, 404, { error: "سفارش پیدا نشد." }), true;
+      if (order.paymentMethod !== "online_gateway" || order.paymentStatus === "paid") {
+        return sendJson(res, 400, { error: "این سفارش نیازمند پرداخت آنلاین نیست." }), true;
+      }
+      const adapter = gatewayAdapter();
+      if (!adapter) {
+        return sendJson(res, 501, { error: "درگاه پرداخت آنلاین هنوز فعال نشده است.", code: "GATEWAY_NOT_CONFIGURED" }), true;
+      }
+      const origin = `https://${req.headers.host}`;
+      const created = await adapter.createPayment({
+        amount: order.total, orderCode: order.orderCode,
+        callbackUrl: `${origin}/api/payments/callback/${db.settings.gatewayProvider}`,
+        mobile: order.customerPhone,
+      });
+      const now = new Date().toISOString();
+      db.payments.push({
+        id: crypto.randomUUID(), orderId: order.id, orderCode: order.orderCode,
+        provider: db.settings.gatewayProvider, authority: created.authority || null,
+        amount: order.total, status: "pending", refId: null, createdAt: now, updatedAt: now,
+      });
+      await saveDb();
+      return sendJson(res, 200, { redirectUrl: created.redirectUrl, authority: created.authority || null }), true;
+    }
+
+    const paymentCallbackMatch = pathname.match(/^\/api\/payments\/callback\/([a-z]+)$/);
+    if (paymentCallbackMatch && (method === "GET" || method === "POST")) {
+      const redirectResult = (status, code) => {
+        res.writeHead(302, { Location: `/payment/result?status=${status}${code ? `&code=${code}` : ""}` });
+        res.end();
+        return true;
+      };
+      const adapter = gatewayAdapter();
+      if (!adapter) return redirectResult("unavailable");
+      const params = Object.fromEntries(url.searchParams.entries());
+      const authority = params.Authority || params.authority || params.trackId || "";
+      const attempt = [...db.payments].reverse().find((a) => a.authority === authority);
+      if (!attempt) return redirectResult("failed");
+      const order = db.orders.find((o) => o.id === attempt.orderId);
+      if (!order) return redirectResult("failed");
+      if (order.paymentStatus === "paid") return redirectResult("success", order.orderCode);
+      const verified = await adapter.verifyPayment({ authority, amount: attempt.amount, params });
+      const now = new Date().toISOString();
+      attempt.status = verified.ok ? "paid" : "failed";
+      attempt.refId = verified.refId || null;
+      attempt.updatedAt = now;
+      if (!verified.ok) { await saveDb(); return redirectResult("failed", order.orderCode); }
+      order.paymentStatus = "paid";
+      order.status = "confirmed";
+      order.statusHistory.push({ status: "confirmed", at: now, label: "پرداخت آنلاین موفق — در صف آشپزخانه" });
+      order.updatedAt = now;
+      await saveDb();
+      broadcastAdminEvent("order:updated", { order });
+      return redirectResult("success", order.orderCode);
+    }
+
+    const paymentStatusMatch = pathname.match(/^\/api\/payments\/status\/([^/]+)$/);
+    if (method === "GET" && paymentStatusMatch) {
+      const order = findOrderByCode(decodeURIComponent(paymentStatusMatch[1]));
+      const customer = getCustomer(req);
+      const owns = order && (tokenMatches(url.searchParams.get("token"), order.trackingToken) ||
+        Boolean(customer && order.userId === customer.id));
+      if (!order || !owns) return sendJson(res, 404, { error: "سفارش پیدا نشد." }), true;
+      return sendJson(res, 200, { orderCode: order.orderCode, paymentStatus: order.paymentStatus, status: order.status }), true;
     }
 
     // Admin login
@@ -760,9 +1075,13 @@ export async function handleApiRequest(req, res) {
         const todayKey = tehranDateKey();
         const orders = db.orders;
 
-        const nonCancelled = orders.filter((o) => o.status !== "cancelled");
+        // Revenue/counts only include paid-or-pay-on-delivery orders:
+        // rejected receipts and orders still awaiting receipt approval are excluded.
+        const nonCancelled = orders.filter(
+          (o) => o.status !== "cancelled" && !["rejected", "pending_verification", "pending_payment"].includes(o.paymentStatus)
+        );
         const todayOrders = orders.filter((o) => tehranDateKey(o.createdAt) === todayKey);
-        const todayValid = todayOrders.filter((o) => o.status !== "cancelled");
+        const todayValid = todayOrders.filter((o) => nonCancelled.includes(o));
         const todayRevenue = todayValid.reduce((s, o) => s + (o.total || 0), 0);
         const totalRevenue = nonCancelled.reduce((s, o) => s + (o.total || 0), 0);
 
@@ -1160,6 +1479,11 @@ export async function handleApiRequest(req, res) {
         }
         if (typeof body.acceptingOrders === "boolean") s.acceptingOrders = body.acceptingOrders;
         if (typeof body.allowPayAtLocation === "boolean") s.allowPayAtLocation = body.allowPayAtLocation;
+        if (typeof body.onlinePaymentEnabled === "boolean") s.onlinePaymentEnabled = body.onlinePaymentEnabled;
+        if (typeof body.gatewayProvider === "string") {
+          const provider = body.gatewayProvider.trim().toLowerCase();
+          if (["", "zarinpal", "zibal", "idpay"].includes(provider)) s.gatewayProvider = provider;
+        }
         if (body.deliveryFee !== undefined) {
           const fee = Number(normalizeDigits(String(body.deliveryFee)).replace(/[^\d]/g, ""));
           if (!Number.isNaN(fee) && fee >= 0) s.deliveryFee = fee;

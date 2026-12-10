@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { Moon, Sun, ShoppingBag, Volume2, VolumeX, Clock, ClipboardList } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  ShoppingBag,
+  Volume2,
+  VolumeX,
+  Clock,
+  ClipboardList,
+  UserRound,
+} from "lucide-react";
 import { useStore } from "../context/StoreContext.jsx";
 import { BRAND, faNum } from "../data/menuData.js";
 
@@ -35,7 +44,8 @@ function OpenStatus() {
 }
 
 export default function Navbar({ onOpenTray }) {
-  const { theme, toggleTheme, trayCount, activeOrderCount, soundOn, toggleSound } = useStore();
+  const { theme, toggleTheme, trayCount, activeOrderCount, soundOn, toggleSound, customer } =
+    useStore();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -88,6 +98,19 @@ export default function Navbar({ onOpenTray }) {
 
         {/* Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenTray("account")}
+            className="chip rounded-full w-9 h-9 sm:w-auto sm:px-3 sm:h-10 flex items-center justify-center gap-1.5 text-xs font-extrabold"
+            aria-label={customer ? "حساب من" : "ورود یا ثبت‌نام"}
+            title={customer ? `حساب ${customer.name}` : "ورود یا ثبت‌نام"}
+          >
+            <UserRound size={17} className={customer ? "t-red" : ""} />
+            <span className="hidden lg:inline max-w-[90px] truncate">
+              {customer ? customer.name : "ورود"}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => onOpenTray("track")}

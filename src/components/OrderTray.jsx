@@ -23,6 +23,12 @@ import {
   CheckCircle2,
   Flame,
   MapPin,
+  UserRound,
+  LogIn,
+  UserPlus,
+  LogOut,
+  Save,
+  KeyRound,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { BRANCHES, faNum, getBranchById, priceLabel } from "../data/menuData.js";
@@ -34,6 +40,7 @@ import {
   PAYMENT_STATUS_META,
   compressImageToDataUrl,
   createOrderApi,
+  createPaymentApi,
   fetchOrderApi,
   formatTimeFa,
   normalizeDigits,
@@ -326,6 +333,15 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     refreshBootstrap,
     trackedOrders,
     trackedTokens,
+    customer,
+    customerLoading,
+    accountOrders,
+    registerCustomer,
+    loginCustomer,
+    logoutCustomer,
+    updateCustomerProfile,
+    changeCustomerPassword,
+    refreshAccountOrders,
     activeOrderCount,
     addTrackedOrder,
     refreshTrackedOrders,
@@ -357,6 +373,19 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const [lookupError, setLookupError] = useState("");
   const [lookupBusy, setLookupBusy] = useState(false);
 
+  const [accountMode, setAccountMode] = useState("login");
+  const [accountName, setAccountName] = useState("");
+  const [accountPhone, setAccountPhone] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountAddress, setAccountAddress] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const [accountMessage, setAccountMessage] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
   const fileRef = useRef(null);
   const selectedBranch = getBranchById(branchId);
 
@@ -379,6 +408,15 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
       refreshTrackedOrders();
     }
   }, [open, initialTab, refreshBootstrap, refreshTrackedOrders]);
+
+  useEffect(() => {
+    if (!customer) return;
+    setProfileName(customer.name || "");
+    setProfileAddress(customer.address || "");
+    setCustomerName((prev) => prev || customer.name || "");
+    setCustomerPhone((prev) => prev || customer.phone || "");
+    setAddress((prev) => prev || customer.address || "");
+  }, [customer]);
 
   useEffect(() => {
     if (!open || activeTab !== "track") return;
@@ -404,7 +442,8 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
   const grandTotal = trayTotal + deliveryFee;
 
   const cardReady = Boolean(String(settings.cardNumber || "").trim());
-  const paymentBlocked = !cardReady && !settings.allowPayAtLocation;
+  const gatewayReady = Boolean(settings.onlinePaymentEnabled);
+  const paymentBlocked = !cardReady && !settings.allowPayAtLocation && !gatewayReady;
 
   useEffect(() => {
     if (!cardReady && settings.allowPayAtLocation && paymentMethod === "card_to_card") {
@@ -426,6 +465,16 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
     () => buildOrderText(trayLines, trayTotal, selectedBranch, tableNumber),
     [trayLines, trayTotal, selectedBranch, tableNumber]
   );
+
+  const visibleOrders = useMemo(() => {
+    const byCode = new Map();
+    [...accountOrders, ...trackedOrders].forEach((order) => {
+      if (order?.orderCode && !byCode.has(order.orderCode)) byCode.set(order.orderCode, order);
+    });
+    return [...byCode.values()].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [accountOrders, trackedOrders]);
 
   if (!open) return null;
 
@@ -528,6 +577,16 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
       const res = await createOrderApi(payload);
       addTrackedOrder(res.order, res.trackingToken);
+      if (paymentMethod === "online_gateway") {
+        // Order is saved as awaiting payment; hand off to the gateway.
+        const payment = await createPaymentApi(res.order.orderCode, res.trackingToken);
+        if (payment?.redirectUrl) {
+          window.location.href = payment.redirectUrl;
+          return;
+        }
+        throw new Error("اتصال به درگاه پرداخت برقرار نشد؛ سفارش شما ثبت شده و از بخش پیگیری قابل پرداخت است.");
+      }
+      if (customer) refreshAccountOrders();
       setJustOrderedCode(res.order.orderCode);
       clearTray();
       setReceiptDataUrl("");
@@ -551,6 +610,109 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
       setErrorMsg(err.message || "خطا در ثبت سفارش");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleAccountAuth = async (e) => {
+    e.preventDefault();
+    setAccountError("");
+    setAccountMessage("");
+    const phone = normalizeDigits(accountPhone).replace(/[\s-]+/g, "");
+    if (!/^09\d{9}$/.test(phone)) {
+      setAccountError("شماره موبایل ۱۱ رقمی معتبر وارد کنید؛ مثلاً ۰۹۱۴...");
+      return;
+    }
+    if (accountPassword.length < 6) {
+      setAccountError("رمز عبور باید حداقل ۶ کاراکتر باشد.");
+      return;
+    }
+    if (accountMode === "register" && accountName.trim().length < 2) {
+      setAccountError("نام خود را وارد کنید.");
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      const data =
+        accountMode === "register"
+          ? await registerCustomer({
+              name: accountName.trim(),
+              phone,
+              password: accountPassword,
+              address: accountAddress.trim(),
+            })
+          : await loginCustomer({ phone, password: accountPassword });
+      setAccountPassword("");
+      setAccountMessage(
+        accountMode === "register"
+          ? "حساب شما ساخته شد؛ سفارش‌های این دستگاه هم به حسابتان وصل شدند."
+          : data.attachedOrders > 0
+          ? "خوش برگشتید؛ سفارش‌های این دستگاه به حسابتان وصل شدند."
+          : "خوش برگشتید!"
+      );
+      playSound("bell");
+    } catch (err) {
+      if (err.code === "PHONE_ALREADY_REGISTERED") setAccountMode("login");
+      setAccountError(err.message || "خطا در ورود به حساب");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setAccountError("");
+    setAccountMessage("");
+    if (profileName.trim().length < 2) {
+      setAccountError("نام خود را وارد کنید.");
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      await updateCustomerProfile({
+        name: profileName.trim(),
+        address: profileAddress.trim(),
+      });
+      setCustomerName(profileName.trim());
+      setAddress(profileAddress.trim());
+      setAccountMessage("اطلاعات حساب ذخیره شد.");
+    } catch (err) {
+      setAccountError(err.message || "خطا در ذخیره اطلاعات");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setAccountError("");
+    setAccountMessage("");
+    if (newPassword.length < 6) {
+      setAccountError("رمز جدید باید حداقل ۶ کاراکتر باشد.");
+      return;
+    }
+    setAccountBusy(true);
+    try {
+      await changeCustomerPassword({ currentPassword, newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setAccountMessage("رمز عبور تغییر کرد و نشست‌های دیگر بسته شدند.");
+    } catch (err) {
+      setAccountError(err.message || "خطا در تغییر رمز عبور");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setAccountBusy(true);
+    setAccountError("");
+    setAccountMessage("");
+    try {
+      await logoutCustomer();
+      setAccountMode("login");
+      setAccountMessage("از حساب خارج شدید. سفارش مهمان همچنان فعال است.");
+    } finally {
+      setAccountBusy(false);
     }
   };
 
@@ -603,7 +765,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[var(--bg-2)] border border-[var(--line)]">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--bg-2)] border border-[var(--line)]">
             <button
               type="button"
               onClick={() => {
@@ -616,7 +778,7 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               }`}
             >
               <ShoppingBag size={14} />
-              <span>سینی و ثبت سفارش</span>
+              <span>سینی</span>
               {trayLines.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/25">
                   {faNum(trayLines.reduce((s, l) => s + l.qty, 0))}
@@ -634,10 +796,26 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
               }`}
             >
               <Clock size={14} />
-              <span>پیگیری سفارش</span>
+              <span>پیگیری</span>
               {activeOrderCount > 0 && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("account");
+                setErrorMsg("");
+                setAccountError("");
+              }}
+              className={`py-2 px-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                activeTab === "account"
+                  ? "bg-[var(--red)] text-white shadow-md"
+                  : "t-soft hover:t-ink"
+              }`}
+            >
+              <UserRound size={14} />
+              <span>{customer ? "حساب من" : "ورود"}</span>
             </button>
           </div>
         </div>
@@ -652,14 +830,14 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 <p className="t-soft text-sm mt-1">
                   از منوی داغ طهرونی برگر انتخاب کن تا سفارشت رو بفرستیم روی گریل.
                 </p>
-                {trackedOrders.length > 0 && (
+                {visibleOrders.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setActiveTab("track")}
                     className="mt-5 chip rounded-xl px-4 py-2.5 text-xs font-black inline-flex items-center gap-1.5"
                   >
                     <Clock size={14} className="t-red" />
-                    مشاهده وضعیت سفارش‌های قبلی ({faNum(trackedOrders.length)})
+                    مشاهده وضعیت سفارش‌های قبلی ({faNum(visibleOrders.length)})
                   </button>
                 )}
               </div>
@@ -848,6 +1026,37 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                   {/* -------- STEP 2: BRANCH + ORDER TYPE & DETAILS -------- */}
                   {step === 2 && (
                     <div className="space-y-4">
+                      {customer ? (
+                        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/35 px-3.5 py-3 flex items-center justify-between gap-3">
+                          <p className="text-xs font-black text-emerald-400 flex items-center gap-1.5">
+                            <UserRound size={15} />
+                            {customer.name}، اطلاعات حسابت خودکار پر شد
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("account")}
+                            className="text-[11px] font-black t-soft hover:t-ink shrink-0"
+                          >
+                            حساب من
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl bg-[var(--bg-2)] border border-[var(--line)] px-3.5 py-3 flex items-center justify-between gap-3">
+                          <p className="text-[11px] font-bold t-soft leading-5">
+                            حساب داری؟ وارد شو تا اسم، موبایل و آدرست خودکار پر بشه.
+                            سفارش مهمان هم فعاله.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("account")}
+                            className="chip rounded-xl px-3 py-2 text-[11px] font-black shrink-0 flex items-center gap-1"
+                          >
+                            <LogIn size={13} className="t-red" />
+                            ورود
+                          </button>
+                        </div>
+                      )}
+
                       {/* Branch Picker with Mini Storefront Icons */}
                       <div>
                         <p className="text-xs font-black t-ink mb-2 flex items-center gap-1.5">
@@ -1094,12 +1303,28 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                         </div>
                       )}
 
-                      {(cardReady || settings.allowPayAtLocation) && (
+                      {(cardReady || settings.allowPayAtLocation || gatewayReady) && (
                         <div
                           className={`grid gap-2 ${
-                            cardReady && settings.allowPayAtLocation ? "grid-cols-2" : "grid-cols-1"
+                            [cardReady, settings.allowPayAtLocation, gatewayReady].filter(Boolean).length > 1
+                              ? "grid-cols-2"
+                              : "grid-cols-1"
                           }`}
                         >
+                          {gatewayReady && (
+                            <button
+                              type="button"
+                              onClick={() => setPaymentMethod("online_gateway")}
+                              className={`p-2.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 ${
+                                paymentMethod === "online_gateway"
+                                  ? "bg-[var(--red)]/12 border-[var(--red)] t-ink"
+                                  : "bg-[var(--bg-2)] border-[var(--line)] t-soft"
+                              }`}
+                            >
+                              <CreditCard size={15} className="t-red" />
+                              <span>پرداخت آنلاین</span>
+                            </button>
+                          )}
                           {cardReady && (
                             <button
                               type="button"
@@ -1421,7 +1646,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
             {lookupError && <p className="text-xs font-bold text-red-400">{lookupError}</p>}
 
             <p className="text-[11px] t-soft font-bold leading-6">
-              جستجو با کد، فقط برای سفارش‌هایی کار می‌کند که با همین دستگاه ثبت شده‌اند. در غیر این صورت با شعبه تماس بگیرید.
+              {customer
+                ? "سفارش‌های حساب شما روی هر دستگاهی که وارد شوید نمایش داده می‌شوند."
+                : "جستجو با کد، فقط برای سفارش‌های همین دستگاه کار می‌کند. برای دیدن سفارش‌ها روی دستگاه‌های دیگر وارد حساب شوید."}
             </p>
 
             {lookupResult && (
@@ -1439,7 +1666,8 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 <TrackedOrderCard
                   order={lookupResult}
                   trackingToken={
-                    trackedTokens.find((t) => t.orderCode === lookupResult.orderCode)?.trackingToken
+                    trackedTokens.find((t) => t.orderCode === lookupResult.orderCode)
+                      ?.trackingToken || lookupResult.trackingToken
                   }
                   onUpdated={() => handleManualLookup({ preventDefault: () => {} })}
                 />
@@ -1448,7 +1676,9 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
 
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-black t-ink">سفارش‌های اخیر این دستگاه</h4>
+                <h4 className="text-xs font-black t-ink">
+                  {customer ? "سفارش‌های حساب من" : "سفارش‌های اخیر این دستگاه"}
+                </h4>
                 <button
                   type="button"
                   onClick={refreshTrackedOrders}
@@ -1459,27 +1689,307 @@ export default function OrderTray({ open, onClose, initialTab = "cart" }) {
                 </button>
               </div>
 
-              {trackedOrders.length === 0 ? (
+              {visibleOrders.length === 0 ? (
                 <div className="text-center py-8 bg-[var(--bg-2)] rounded-2xl border border-[var(--line)]">
                   <span className="text-4xl block mb-2">📦</span>
-                  <p className="text-xs font-black t-ink">هنوز سفارشی در این دستگاه ثبت نشده</p>
+                  <p className="text-xs font-black t-ink">
+                    {customer
+                      ? "هنوز سفارشی در حساب شما ثبت نشده"
+                      : "هنوز سفارشی در این دستگاه ثبت نشده"}
+                  </p>
                   <p className="text-[11px] t-soft mt-1">
                     می‌توانید کد پیگیری سفارش خود را در کادر بالا جستجو کنید.
                   </p>
                 </div>
               ) : (
-                trackedOrders.map((ord) => (
+                visibleOrders.map((ord) => (
                   <TrackedOrderCard
                     key={ord.orderCode}
                     order={ord}
                     trackingToken={
-                      trackedTokens.find((t) => t.orderCode === ord.orderCode)?.trackingToken
+                      trackedTokens.find((t) => t.orderCode === ord.orderCode)?.trackingToken ||
+                      ord.trackingToken
                     }
                     onUpdated={refreshTrackedOrders}
                   />
                 ))
               )}
             </div>
+          </div>
+        )}
+
+        {/* ===================== TAB 3: CUSTOMER ACCOUNT ===================== */}
+        {activeTab === "account" && (
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+            {customerLoading ? (
+              <div className="text-center py-12">
+                <RefreshCw size={24} className="mx-auto t-red animate-spin" />
+                <p className="text-xs font-black t-soft mt-3">در حال بررسی حساب...</p>
+              </div>
+            ) : !customer ? (
+              <>
+                <div className="text-center space-y-2">
+                  <span className="w-14 h-14 rounded-2xl bg-[var(--red)]/12 border border-[var(--red)]/35 mx-auto flex items-center justify-center">
+                    <UserRound size={27} className="t-red" />
+                  </span>
+                  <h4 className="font-black text-base t-ink">حساب مشتری طهرونی</h4>
+                  <p className="text-[11px] t-soft font-bold leading-6">
+                    با حساب، سفارش‌هات روی هر دستگاهی همراهت میان و اسم، موبایل و
+                    آدرست خودکار پر می‌شه. ثبت‌نام اختیاریه و سفارش مهمان هم فعاله.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--bg-2)] border border-[var(--line)]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMode("login");
+                      setAccountError("");
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 ${
+                      accountMode === "login"
+                        ? "bg-[var(--red)] text-white shadow-md"
+                        : "t-soft hover:t-ink"
+                    }`}
+                  >
+                    <LogIn size={14} />
+                    ورود
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMode("register");
+                      setAccountError("");
+                    }}
+                    className={`py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 ${
+                      accountMode === "register"
+                        ? "bg-[var(--red)] text-white shadow-md"
+                        : "t-soft hover:t-ink"
+                    }`}
+                  >
+                    <UserPlus size={14} />
+                    ساخت حساب
+                  </button>
+                </div>
+
+                <form onSubmit={handleAccountAuth} className="space-y-3">
+                  {accountMode === "register" && (
+                    <div>
+                      <label className="block text-xs font-black t-ink mb-1">نام شما</label>
+                      <input
+                        value={accountName}
+                        onChange={(e) => setAccountName(e.target.value)}
+                        autoComplete="name"
+                        placeholder="مثلاً علی رضایی"
+                        className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-bold t-ink outline-none focus:border-[var(--red)]"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-black t-ink mb-1">شماره موبایل</label>
+                    <input
+                      value={accountPhone}
+                      onChange={(e) =>
+                        setAccountPhone(normalizeDigits(e.target.value).slice(0, 14))
+                      }
+                      inputMode="tel"
+                      dir="ltr"
+                      autoComplete="tel"
+                      placeholder="0914..."
+                      className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink text-center outline-none focus:border-[var(--red)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-black t-ink mb-1">رمز عبور</label>
+                    <input
+                      type="password"
+                      value={accountPassword}
+                      onChange={(e) => setAccountPassword(e.target.value)}
+                      inputMode="text"
+                      dir="ltr"
+                      autoComplete={
+                        accountMode === "register" ? "new-password" : "current-password"
+                      }
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="حداقل ۶ کاراکتر"
+                      className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-black t-ink text-center outline-none focus:border-[var(--red)]"
+                    />
+                  </div>
+                  {accountMode === "register" && (
+                    <div>
+                      <label className="block text-xs font-black t-ink mb-1">
+                        آدرس پیش‌فرض (اختیاری)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={accountAddress}
+                        onChange={(e) => setAccountAddress(e.target.value)}
+                        autoComplete="street-address"
+                        placeholder="آدرس ارسال با پیک در اردبیل"
+                        className="w-full rounded-xl brd bg-[var(--bg-2)] px-3 py-2.5 text-xs font-bold t-ink outline-none focus:border-[var(--red)] resize-none"
+                      />
+                    </div>
+                  )}
+
+                  {accountError && (
+                    <p className="text-xs font-bold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2.5">
+                      {accountError}
+                    </p>
+                  )}
+                  {accountMessage && (
+                    <p className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2.5">
+                      {accountMessage}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={accountBusy}
+                    className="btn-primary w-full rounded-2xl py-3 text-sm font-black flex items-center justify-center gap-2"
+                  >
+                    {accountMode === "register" ? <UserPlus size={16} /> : <LogIn size={16} />}
+                    {accountBusy
+                      ? "لطفاً صبر کنید..."
+                      : accountMode === "register"
+                      ? "ساخت حساب"
+                      : "ورود به حساب"}
+                  </button>
+                  <p className="text-[10px] t-soft font-bold leading-5 text-center">
+                    رمزت رو یه جای امن نگه دار؛ فعلاً بازیابی خودکار رمز با پیامک نداریم.
+                  </p>
+                </form>
+              </>
+            ) : (
+              <>
+                <div className="rounded-3xl bg-[var(--bg-2)] border border-[var(--line)] p-4 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-12 h-12 rounded-2xl bg-[var(--red)] text-white flex items-center justify-center shrink-0 shadow-[0_0_18px_rgba(244,31,46,0.35)]">
+                      <UserRound size={24} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-black text-base t-ink truncate">{customer.name}</p>
+                      <p className="text-xs t-soft font-bold" dir="ltr">
+                        {customer.phone}
+                      </p>
+                    </div>
+                    <span className="mr-auto text-[10px] font-black px-2 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 shrink-0">
+                      وارد شده
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("track")}
+                    className="w-full chip rounded-2xl py-2.5 text-xs font-black flex items-center justify-center gap-1.5"
+                  >
+                    <Clock size={14} className="t-red" />
+                    مشاهده سفارش‌های من ({faNum(accountOrders.length)})
+                  </button>
+                </div>
+
+                {accountError && (
+                  <p className="text-xs font-bold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2.5">
+                    {accountError}
+                  </p>
+                )}
+                {accountMessage && (
+                  <p className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2.5">
+                    {accountMessage}
+                  </p>
+                )}
+
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="rounded-3xl bg-[var(--bg-2)] border border-[var(--line)] p-4 space-y-3"
+                >
+                  <h4 className="text-xs font-black t-ink">اطلاعات سفارش</h4>
+                  <div>
+                    <label className="block text-[11px] font-black t-soft mb-1">نام</label>
+                    <input
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      autoComplete="name"
+                      className="w-full rounded-xl brd bg-[var(--card)] px-3 py-2.5 text-xs font-bold t-ink outline-none focus:border-[var(--red)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-black t-soft mb-1">
+                      آدرس پیش‌فرض
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={profileAddress}
+                      onChange={(e) => setProfileAddress(e.target.value)}
+                      autoComplete="street-address"
+                      placeholder="آدرس ارسال با پیک"
+                      className="w-full rounded-xl brd bg-[var(--card)] px-3 py-2.5 text-xs font-bold t-ink outline-none focus:border-[var(--red)] resize-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={accountBusy}
+                    className="btn-primary w-full rounded-xl py-2.5 text-xs font-black flex items-center justify-center gap-1.5"
+                  >
+                    <Save size={14} />
+                    ذخیره اطلاعات
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={handleChangePassword}
+                  className="rounded-3xl bg-[var(--bg-2)] border border-[var(--line)] p-4 space-y-3"
+                >
+                  <h4 className="text-xs font-black t-ink flex items-center gap-1.5">
+                    <KeyRound size={14} className="t-red" />
+                    تغییر رمز عبور
+                  </h4>
+                  <input
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    inputMode="text"
+                    dir="ltr"
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="رمز فعلی"
+                    className="w-full rounded-xl brd bg-[var(--card)] px-3 py-2.5 text-xs font-black t-ink text-center outline-none focus:border-[var(--red)]"
+                  />
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    inputMode="text"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="رمز جدید، حداقل ۶ کاراکتر"
+                    className="w-full rounded-xl brd bg-[var(--card)] px-3 py-2.5 text-xs font-black t-ink text-center outline-none focus:border-[var(--red)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={accountBusy || !currentPassword || !newPassword}
+                    className="chip w-full rounded-xl py-2.5 text-xs font-black"
+                  >
+                    تغییر رمز
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  disabled={accountBusy}
+                  onClick={handleLogout}
+                  className="w-full rounded-2xl border border-red-500/40 bg-red-500/10 text-red-400 py-3 text-xs font-black flex items-center justify-center gap-1.5"
+                >
+                  <LogOut size={15} />
+                  خروج از حساب
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

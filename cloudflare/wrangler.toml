@@ -1,0 +1,28 @@
+name = "tehrooni-burger"
+main = "src/index.js"
+compatibility_date = "2025-09-27"
+compatibility_flags = ["nodejs_compat"]
+
+# Serve the existing Vite build. /api/* and /uploads/* always hit the Worker
+# first; everything else is served from static assets, with SPA fallback to
+# index.html (the Worker also maps /admin -> admin.html if assets 404).
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/uploads/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tehrooni-burger"
+# Fill in after: wrangler d1 create tehrooni-burger
+database_id = "b1ae6a9e-9b8f-4e9b-bb6b-617c00bf3c04"
+
+[observability]
+enabled = true
+
+# Optional secrets (set with `wrangler secret put ADMIN_PIN`):
+# ADMIN_PIN — only used to bootstrap the admin credential when D1 has no
+# adminPinHash yet (or the legacy default). Migrated data already carries
+# adminPinHash/authSecret/customerAuthSecret in the kv table, so existing
+# admin/customer sessions keep working after migration.

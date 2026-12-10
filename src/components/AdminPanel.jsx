@@ -958,6 +958,8 @@ export default function AdminPanel({ onExitAdmin }) {
       closeHour: settings.hours?.close ?? BRAND.hours.close,
       acceptingOrders: settings.acceptingOrders !== false,
       allowPayAtLocation: settings.allowPayAtLocation !== false,
+      onlinePaymentEnabled: Boolean(settings.onlinePaymentEnabled),
+      gatewayProvider: settings.gatewayProvider || "",
       storeOpenOverride: settings.storeOpenOverride || "auto",
     });
   }, [settings]);
@@ -1338,13 +1340,17 @@ export default function AdminPanel({ onExitAdmin }) {
           <form onSubmit={handleLogin} className="space-y-3 text-right">
             <input
               type="password"
-              inputMode="numeric"
+              inputMode="text"
               dir="ltr"
               autoFocus
+              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={pin}
               onChange={(e) => setPin(normalizeDigits(e.target.value))}
-              placeholder="رمز عبور (PIN)"
-              className="w-full rounded-2xl brd bg-[var(--bg-2)] px-4 py-3 text-center font-black text-lg tracking-[0.4em] t-ink outline-none focus:border-[var(--red)]"
+              placeholder="رمز عبور"
+              className="w-full rounded-2xl brd bg-[var(--bg-2)] px-4 py-3 text-center font-black text-lg tracking-[0.12em] t-ink outline-none focus:border-[var(--red)]"
             />
             {loginError && (
               <p className="text-xs font-bold text-red-400 text-center">{loginError}</p>
@@ -2510,6 +2516,36 @@ export default function AdminPanel({ onExitAdmin }) {
               </div>
 
               <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-black t-ink">درگاه پرداخت آنلاین</span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={settingsForm.gatewayProvider || ""}
+                    onChange={(e) => setSettingsForm((s) => ({ ...s, gatewayProvider: e.target.value }))}
+                    className="rounded-xl brd bg-[var(--bg-2)] px-2.5 py-1.5 text-[11px] font-black t-ink outline-none"
+                  >
+                    <option value="">انتخاب نشده</option>
+                    <option value="zarinpal">زرین‌پال</option>
+                    <option value="zibal">زیبال</option>
+                    <option value="idpay">آیدی‌پی</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setSettingsForm((s) => ({ ...s, onlinePaymentEnabled: !s.onlinePaymentEnabled }))}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black border ${
+                      settingsForm.onlinePaymentEnabled
+                        ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/40"
+                        : "bg-zinc-500/15 t-soft border-[var(--line)]"
+                    }`}
+                  >
+                    {settingsForm.onlinePaymentEnabled ? "فعال ✓" : "غیرفعال"}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] t-soft leading-5">
+                زیرساخت درگاه آماده است؛ فعال‌سازی نهایی بعد از گرفتن مرچنت و ثبت کلید درگاه انجام می‌شود.
+              </p>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs font-black t-ink">وضعیت باز بودن فروشگاه در سایت</span>
                 <div className="flex gap-1.5">
                   {[
@@ -2537,7 +2573,12 @@ export default function AdminPanel({ onExitAdmin }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="password"
+                  inputMode="text"
                   dir="ltr"
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={pinForm.currentPin}
                   onChange={(e) =>
                     setPinForm((p) => ({ ...p, currentPin: e.target.value }))
@@ -2547,7 +2588,12 @@ export default function AdminPanel({ onExitAdmin }) {
                 />
                 <input
                   type="password"
+                  inputMode="text"
                   dir="ltr"
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={pinForm.newPin}
                   onChange={(e) => setPinForm((p) => ({ ...p, newPin: e.target.value }))}
                   placeholder="رمز جدید (حداقل ۴ کاراکتر)"
